@@ -13,25 +13,9 @@ interface BaseInfoSectionProps {
   };
 }
 
-const ILLEGAL_CHARACTER_NOTE =
-  '文件名里不能出现 / \\ : * ? " < > | 这些字符，导出时会自动替换为下划线。';
-
-function RequiredMark() {
-  return (
-    <span className="required-mark" aria-hidden="true">
-      *
-    </span>
-  );
-}
-
-function FieldNote({ value }: { value: string }) {
-  if (!hasInvalidFilenameCharacters(value)) return null;
-  return <p className="field-note field-note--warning">{ILLEGAL_CHARACTER_NOTE}</p>;
-}
-
-const PLATFORM_OPTIONS: { value: Platform; label: string; hint: string }[] = [
-  { value: 'provincial', label: '省平台', hint: '省平台采购' },
-  { value: 'non-provincial', label: '非省平台', hint: '非省平台采购' },
+const PLATFORM_OPTIONS: { value: Platform; label: string }[] = [
+  { value: 'provincial', label: '省平台' },
+  { value: 'non-provincial', label: '非省平台' },
 ];
 
 export function BaseInfoSection({ record, onUpdate, suggestions }: BaseInfoSectionProps) {
@@ -51,34 +35,30 @@ export function BaseInfoSection({ record, onUpdate, suggestions }: BaseInfoSecti
           ? 0
           : PLATFORM_OPTIONS.length - 1
         : (currentIndex + direction + PLATFORM_OPTIONS.length) % PLATFORM_OPTIONS.length;
-    const nextOption = PLATFORM_OPTIONS[nextIndex];
-    onUpdate((current) => ({ ...current, platform: nextOption.value }));
+    onUpdate((current) => ({ ...current, platform: PLATFORM_OPTIONS[nextIndex].value }));
     event.currentTarget
       .querySelectorAll<HTMLButtonElement>('.segment')
       [nextIndex]?.focus();
   };
 
   return (
-    <section className="panel editor-panel" aria-labelledby={`${idPrefix}-base-title`}>
-      <header className="panel-head">
-        <div>
-          <p className="panel-kicker">01 · 基础信息</p>
-          <h2 id={`${idPrefix}-base-title`}>先给这套材料起个名字</h2>
-        </div>
-        <p className="panel-hint">这四个字段会直接进入文件名</p>
-      </header>
-
+    <section className="editor-section">
+      <div className="section-head">
+        <h2>基础信息</h2>
+      </div>
       <div className="field-grid">
         <div className="field">
           <label className="field-label" htmlFor={`${idPrefix}-campus`}>
-            院区 <RequiredMark />
+            院区<span className="req">*</span>
           </label>
           <input
             id={`${idPrefix}-campus`}
-            className="text-input"
+            className="input"
             value={record.campus}
-            onChange={(event) => onUpdate((current) => ({ ...current, campus: event.target.value }))}
-            placeholder="例如：东院区"
+            onChange={(event) =>
+              onUpdate((current) => ({ ...current, campus: event.target.value }))
+            }
+            placeholder="东院区"
             maxLength={RECORD_FIELD_MAX_LENGTH.campus}
             autoComplete="off"
             list={campusListId}
@@ -89,17 +69,19 @@ export function BaseInfoSection({ record, onUpdate, suggestions }: BaseInfoSecti
               <option value={value} key={value} />
             ))}
           </datalist>
-          <FieldNote value={record.campus} />
+          {hasInvalidFilenameCharacters(record.campus) && (
+            <p className="field-note">文件名中的非法字符会替换为下划线。</p>
+          )}
         </div>
 
-        <fieldset className="field field--platform">
-          <legend className="field-label">
-            平台类型 <RequiredMark />
-          </legend>
+        <div className="field">
+          <span className="field-label" id={`${idPrefix}-platform-label`}>
+            平台<span className="req">*</span>
+          </span>
           <div
             className="segmented"
             role="radiogroup"
-            aria-label="平台类型"
+            aria-labelledby={`${idPrefix}-platform-label`}
             onKeyDown={handlePlatformKeyDown}
           >
             {PLATFORM_OPTIONS.map((option) => {
@@ -110,33 +92,33 @@ export function BaseInfoSection({ record, onUpdate, suggestions }: BaseInfoSecti
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  tabIndex={selected || (!record.platform && option.value === 'provincial') ? 0 : -1}
-                  className={`segment ${selected ? 'segment--selected' : ''}`}
+                  tabIndex={
+                    selected || (!record.platform && option.value === 'provincial') ? 0 : -1
+                  }
+                  className={`segment ${selected ? 'segment--active' : ''}`}
                   onClick={() =>
-                    onUpdate((current) => ({
-                      ...current,
-                      platform: option.value,
-                    }))
+                    onUpdate((current) => ({ ...current, platform: option.value }))
                   }
                 >
-                  <span>{option.label}</span>
-                  <small>{option.hint}</small>
+                  {option.label}
                 </button>
               );
             })}
           </div>
-        </fieldset>
+        </div>
 
         <div className="field">
           <label className="field-label" htmlFor={`${idPrefix}-company`}>
-            公司名 <RequiredMark />
+            公司名<span className="req">*</span>
           </label>
           <input
             id={`${idPrefix}-company`}
-            className="text-input"
+            className="input"
             value={record.company}
-            onChange={(event) => onUpdate((current) => ({ ...current, company: event.target.value }))}
-            placeholder="例如：康明医疗"
+            onChange={(event) =>
+              onUpdate((current) => ({ ...current, company: event.target.value }))
+            }
+            placeholder="康明医疗"
             maxLength={RECORD_FIELD_MAX_LENGTH.company}
             autoComplete="off"
             list={companyListId}
@@ -147,19 +129,23 @@ export function BaseInfoSection({ record, onUpdate, suggestions }: BaseInfoSecti
               <option value={value} key={value} />
             ))}
           </datalist>
-          <FieldNote value={record.company} />
+          {hasInvalidFilenameCharacters(record.company) && (
+            <p className="field-note">文件名中的非法字符会替换为下划线。</p>
+          )}
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor={`${idPrefix}-product`}>
-            商品名 <RequiredMark />
+            商品名<span className="req">*</span>
           </label>
           <input
             id={`${idPrefix}-product`}
-            className="text-input"
+            className="input"
             value={record.product}
-            onChange={(event) => onUpdate((current) => ({ ...current, product: event.target.value }))}
-            placeholder="例如：彩超"
+            onChange={(event) =>
+              onUpdate((current) => ({ ...current, product: event.target.value }))
+            }
+            placeholder="彩超"
             maxLength={RECORD_FIELD_MAX_LENGTH.product}
             autoComplete="off"
             list={productListId}
@@ -170,7 +156,9 @@ export function BaseInfoSection({ record, onUpdate, suggestions }: BaseInfoSecti
               <option value={value} key={value} />
             ))}
           </datalist>
-          <FieldNote value={record.product} />
+          {hasInvalidFilenameCharacters(record.product) && (
+            <p className="field-note">文件名中的非法字符会替换为下划线。</p>
+          )}
         </div>
       </div>
     </section>

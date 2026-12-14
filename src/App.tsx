@@ -1,11 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CircleAlert,
-  CircleCheck,
-  Info,
-  LoaderCircle,
-  X,
-} from 'lucide-react';
 import type { ArchiveRecord, SaveStatus } from './types';
 import { AppHeader, NoLocalStorageBanner } from './components/AppHeader';
 import { RecordList } from './components/RecordList';
@@ -15,29 +8,13 @@ import { deleteRecord, loadRecords, putRecord } from './lib/db';
 import { createId } from './lib/id';
 import { isRecordEmpty } from './lib/naming';
 
-type Route = { name: 'list' } | { name: 'editor'; id: string };
+type View = { name: 'list' } | { name: 'editor'; id: string };
 type ToastTone = 'success' | 'warning' | 'error';
 
 interface ToastState {
   id: number;
   message: string;
   tone: ToastTone;
-}
-
-const EDITOR_PREFIX = '#/record/';
-
-function parseRoute(): Route {
-  const hash = window.location.hash;
-  if (hash.startsWith(EDITOR_PREFIX)) {
-    const rawId = hash.slice(EDITOR_PREFIX.length);
-    try {
-      const id = decodeURIComponent(rawId);
-      if (id) return { name: 'editor', id };
-    } catch {
-      // Ignore a malformed hash and fall back to the list.
-    }
-  }
-  return { name: 'list' };
 }
 
 function createBlankRecord(): ArchiveRecord {
@@ -70,7 +47,7 @@ function uniqueLimited(values: string[], limit = 8): string[] {
 export default function App() {
   const [records, setRecords] = useState<ArchiveRecord[]>([]);
   const recordsRef = useRef<ArchiveRecord[]>([]);
-  const [route, setRoute] = useState<Route>(() => parseRoute());
+  const [view, setView] = useState<View>({ name: 'list' });
   const [loaded, setLoaded] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
   const [storageError, setStorageError] = useState<string | null>(null);
@@ -107,9 +84,8 @@ export default function App() {
       setSaveStatus('unavailable');
       return;
     }
-    if (dirtyIdsRef.current.size === 0) {
-      return;
-    }
+    if (dirtyIdsRef.current.size === 0) return;
+
     const ids = Array.from(dirtyIdsRef.current);
     dirtyIdsRef.current.clear();
     setSaveStatus('saving');
@@ -161,14 +137,10 @@ export default function App() {
     scheduleFlush();
   };
 
-  const navigate = (next: Route) => {
-    const nextHash =
-      next.name === 'editor' ? `${EDITOR_PREFIX}${encodeURIComponent(next.id)}` : '#/';
-    if (window.location.hash !== nextHash) {
-      window.location.hash = nextHash;
-    }
-    setRoute(next);
+  const navigate = (next: View) => {
+    setView(next);
     setExportOpen(false);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const notify = (message: string, tone: ToastTone = 'success') => {
@@ -202,12 +174,6 @@ export default function App() {
           );
         }
         setLoaded(true);
-        const currentRoute = parseRoute();
-        setRoute(currentRoute);
-        if (currentRoute.name === 'editor' && !visible.some((record) => record.id === currentRoute.id)) {
-          window.history.replaceState(null, '', '#/');
-          setRoute({ name: 'list' });
-        }
       })
       .catch(() => {
         if (cancelled) return;
@@ -215,18 +181,10 @@ export default function App() {
         setSaveStatus('unavailable');
         setStorageError('无法使用本机存储，关闭或刷新页面后内容不会保留。');
         setLoaded(true);
-        setRoute({ name: 'list' });
-        window.history.replaceState(null, '', '#/');
       });
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  useEffect(() => {
-    const handleHashChange = () => setRoute(parseRoute());
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
   useEffect(() => {
@@ -248,26 +206,20 @@ export default function App() {
     };
   }, []);
 
-  const routeKey = route.name === 'editor' ? route.id : 'list';
-
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'auto' });
-    setExportOpen(false);
-  }, [routeKey]);
-
-  useEffect(() => {
-    if (!loaded) return;
-    if (
-      route.name === 'editor' &&
-      !recordsRef.current.some((record) => record.id === route.id)
-    ) {
-      window.history.replaceState(null, '', '#/');
-      setRoute({ name: 'list' });
+    // The app keeps navigation in React state, so the in-page view can never be
+    // reset by a hash/history round-trip on mobile browsers.
+    if (window.location.hash) {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}`,
+      );
     }
-  }, [loaded, route, records]);
+  }, []);
 
   useEffect(() => {
-    if (!loaded || route.name !== 'list') return;
+    if (!loaded || view.name !== 'list') return;
     const empties = recordsRef.current.filter((record) => isRecordEmpty(record));
     if (empties.length === 0) return;
     const ids = new Set(empties.map((record) => record.id));
@@ -277,17 +229,17 @@ export default function App() {
       setSaveStatus('saving');
       scheduleFlush();
     }
-  }, [loaded, route.name]);
+  }, [loaded, view.name]);
 
   useEffect(() => {
-    if (route.name === 'editor') {
-      const record = recordsRef.current.find((item) => item.id === route.id);
+    if (view.name === 'editor') {
+      const record = recordsRef.current.find((item) => item.id === view.id);
       const label = record?.company.trim() || record?.product.trim();
       document.title = label ? `${label} · 票序` : '归档编辑 · 票序';
     } else {
       document.title = '票序 · 发票材料归档';
     }
-  }, [route, records]);
+  }, [view, records]);
 
   const suggestions = useMemo(
     () => ({
@@ -311,23 +263,21 @@ export default function App() {
       setSaveStatus('saving');
       scheduleFlush();
     }
-    navigate({ name: 'list' });
-    notify('已删除归档', 'success');
+    if (view.name === 'editor' && view.id === id) {
+      navigate({ name: 'list' });
+    }
   };
 
   const activeRecord =
-    route.name === 'editor'
-      ? records.find((record) => record.id === route.id) ?? null
+    view.name === 'editor'
+      ? records.find((record) => record.id === view.id) ?? null
       : null;
 
   if (!loaded) {
     return (
-      <div className="app-shell">
-        <div className="loading-screen" role="status">
-          <span className="loading-mark">票序</span>
-          <LoaderCircle size={22} className="spin" aria-hidden="true" />
-          <p>正在打开本机归档…</p>
-        </div>
+      <div className="loading-screen" role="status">
+        <span className="loading-mark">票序</span>
+        <span className="loading-text">正在载入…</span>
       </div>
     );
   }
@@ -335,19 +285,21 @@ export default function App() {
   return (
     <div className="app-shell">
       <AppHeader
-        mode={route.name}
+        mode={view.name}
         saveStatus={saveStatus}
         onHome={() => navigate({ name: 'list' })}
+        onNew={handleNewRecord}
         onExport={() => setExportOpen(true)}
         hasRecords={records.length > 0}
       />
       <NoLocalStorageBanner storageError={storageError} />
       <main className="app-main">
-        {route.name === 'list' ? (
+        {view.name === 'list' ? (
           <RecordList
             records={records}
             onNew={handleNewRecord}
-            onExport={() => setExportOpen(true)}
+            onOpen={(id) => navigate({ name: 'editor', id })}
+            onDelete={handleDeleteRecord}
           />
         ) : activeRecord ? (
           <RecordEditor
@@ -362,8 +314,12 @@ export default function App() {
         ) : (
           <div className="missing-record">
             <p>这条归档已经不存在。</p>
-            <button type="button" className="btn btn-primary" onClick={() => navigate({ name: 'list' })}>
-              返回归档
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => navigate({ name: 'list' })}
+            >
+              返回列表
             </button>
           </div>
         )}
@@ -379,7 +335,7 @@ export default function App() {
           }}
           onExported={(summary) =>
             notify(
-              `已打包下载 ${summary.recordCount} 条归档，共 ${summary.fileCount} 个文件`,
+              `已导出 ${summary.recordCount} 条归档，共 ${summary.fileCount} 个文件`,
               'success',
             )
           }
@@ -388,13 +344,6 @@ export default function App() {
 
       {toast && (
         <div className={`toast toast--${toast.tone}`} role="status" aria-live="polite">
-          {toast.tone === 'success' ? (
-            <CircleCheck size={18} aria-hidden="true" />
-          ) : toast.tone === 'warning' ? (
-            <Info size={18} aria-hidden="true" />
-          ) : (
-            <CircleAlert size={18} aria-hidden="true" />
-          )}
           <span>{toast.message}</span>
           <button
             type="button"
@@ -402,7 +351,7 @@ export default function App() {
             onClick={() => setToast(null)}
             aria-label="关闭提示"
           >
-            <X size={15} />
+            ×
           </button>
         </div>
       )}

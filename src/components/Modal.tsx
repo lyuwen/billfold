@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
 
 type ModalVariant = 'center' | 'sheet' | 'fullscreen';
 
@@ -165,7 +164,7 @@ export function Modal({
                     onClick={onClose}
                     aria-label="关闭"
                   >
-                    <X size={18} />
+                    <span aria-hidden="true">×</span>
                   </button>
                 )}
               </header>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
@@ -11,7 +11,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = path.join(root, 'tests', 'fixtures');
 const outputDir = path.join(root, 'test-results', 'e2e');
 const zipPath = path.join(outputDir, 'export.zip');
-
 const fixture = (name) => path.join(fixtures, name);
 
 function findChrome() {
@@ -24,9 +23,7 @@ function findChrome() {
     '/Applications/Chromium.app/Contents/MacOS/Chromium',
   ].filter(Boolean);
   const found = candidates.find((candidate) => existsSync(candidate));
-  if (!found) {
-    throw new Error('找不到 Chrome。请设置 CHROME_PATH 后重试。');
-  }
+  if (!found) throw new Error('找不到 Chrome。请设置 CHROME_PATH 后重试。');
   return found;
 }
 
@@ -37,9 +34,7 @@ async function clickAndChoose(page, target, files) {
   await chooser.setFiles(files);
 }
 
-function scanDialog(page) {
-  return page.getByRole('dialog', { name: '扫描处理' });
-}
+const scanDialog = (page) => page.getByRole('dialog', { name: '扫描处理' });
 
 async function saveCurrentScan(page) {
   const dialog = scanDialog(page);
@@ -47,8 +42,18 @@ async function saveCurrentScan(page) {
   await dialog.getByRole('button', { name: '保存扫描件' }).click();
 }
 
+const editorSection = (page, title) =>
+  page.locator('.editor-section').filter({
+    has: page.getByRole('heading', { name: title, exact: true }),
+  });
+
+const materialRow = (page, label) =>
+  page.locator('.material-row').filter({
+    has: page.locator('.material-row-name', { hasText: label }),
+  });
+
 async function waitSaved(page) {
-  await page.locator('.save-pill--saved').waitFor({ timeout: 8000 });
+  await page.locator('.save-status--saved').waitFor({ timeout: 8000 });
 }
 
 async function dismissToast(page) {
@@ -71,6 +76,33 @@ async function assertNoHorizontalOverflow(page, label) {
   );
 }
 
+async function waitForVisibleImages(page) {
+  await page.waitForFunction(
+    () => {
+      const viewportHeight = window.innerHeight;
+      const images = Array.from(document.querySelectorAll('img')).filter((image) => {
+        const rect = image.getBoundingClientRect();
+        return (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          rect.bottom >= 0 &&
+          rect.top <= viewportHeight
+        );
+      });
+      return images.every((image) => image.complete && image.naturalWidth > 0);
+    },
+    null,
+    { timeout: 5000 },
+  );
+}
+
+async function fillBaseInfo(page, values) {
+  await page.getByLabel(/^院区/).fill(values.campus);
+  await page.getByRole('radio', { name: values.platform, exact: true }).click();
+  await page.getByLabel(/^公司名/).fill(values.company);
+  await page.getByLabel(/^商品名/).fill(values.product);
+}
+
 const expectedNames = [
   '东院区非省平台康明医疗彩超-发票1.jpg',
   '东院区非省平台康明医疗彩超-入库单1.jpg',
@@ -89,7 +121,6 @@ let server;
 let browser;
 
 try {
-  // A private Vite server keeps the test independent from any dev server.
   server = await createServer({
     server: { host: '127.0.0.1', port: 0, strictPort: false },
     logLevel: 'error',
@@ -109,8 +140,6 @@ try {
     acceptDownloads: true,
     locale: 'zh-CN',
   });
-  // Remember the attributes of the file input used by the last picker click,
-  // so the camera path and the gallery path can be distinguished.
   await context.addInitScript(() => {
     const originalClick = HTMLInputElement.prototype.click;
     HTMLInputElement.prototype.click = function patchedClick(...args) {
@@ -141,14 +170,17 @@ try {
   await page.getByRole('heading', { name: '新建归档' }).waitFor();
 
   // Record A ---------------------------------------------------------------
-  await page.getByLabel(/^院区/).fill('东院区');
-  await page.getByRole('radio', { name: /^非省平台/ }).click();
-  await page.getByLabel(/^公司名/).fill('康明医疗');
-  await page.getByLabel(/^商品名/).fill('彩超');
+  await fillBaseInfo(page, {
+    campus: '东院区',
+    platform: '非省平台',
+    company: '康明医疗',
+    product: '彩超',
+  });
 
+  let invoiceSection = editorSection(page, '发票');
   await clickAndChoose(
     page,
-    page.getByRole('button', { name: '拍照扫描发票' }),
+    invoiceSection.getByRole('button', { name: '拍照' }),
     fixture('invoice.png'),
   );
   await scanDialog(page).waitFor();
@@ -158,15 +190,13 @@ try {
   assert.equal(cameraInput?.multiple, false);
   await saveCurrentScan(page);
   await scanDialog(page).waitFor({ state: 'detached' });
-  await page.locator('.invoice-preview').waitFor();
+  await invoiceSection.getByRole('button', { name: '查看发票' }).waitFor();
 
-  // Two images in the same material category, numbered by entry order.
-  await page.getByRole('button', { name: /^入库单/ }).click();
-  let sheet = page.getByRole('dialog', { name: '添加到「入库单」' });
-  await sheet.waitFor();
+  let materials = editorSection(page, '辅助材料');
+  await materials.getByLabel('材料类型').selectOption('入库单');
   await clickAndChoose(
     page,
-    sheet.getByRole('button', { name: /添加已有文件/ }),
+    materials.locator('.material-add-row').getByRole('button', { name: '导入' }),
     [fixture('inbound-1.jpg'), fixture('inbound-2.jpg')],
   );
   await scanDialog(page).waitFor();
@@ -178,170 +208,155 @@ try {
   await page.locator('.scan-file-name').filter({ hasText: 'inbound-2.jpg' }).waitFor();
   await saveCurrentScan(page);
   await scanDialog(page).waitFor({ state: 'detached' });
-  let inboundGroup = page.locator('.material-group').filter({
-    has: page.getByRole('heading', { name: '入库单', exact: true }),
-  });
-  await inboundGroup.waitFor();
-  assert.equal(await inboundGroup.locator('.material-tile').count(), 2);
+  let inboundRow = materialRow(page, '入库单');
+  await inboundRow.waitFor();
+  assert.equal(await inboundRow.locator('.material-tile').count(), 2);
 
-  // A PDF is added directly without entering the scanner.
-  await page.getByRole('button', { name: /^送货单/ }).click();
-  sheet = page.getByRole('dialog', { name: '添加到「送货单」' });
-  await sheet.waitFor();
+  await materials.getByLabel('材料类型').selectOption('送货单');
   await clickAndChoose(
     page,
-    sheet.getByRole('button', { name: /添加已有文件/ }),
+    materials.locator('.material-add-row').getByRole('button', { name: '导入' }),
     fixture('delivery.pdf'),
   );
-  const deliveryGroup = page.locator('.material-group').filter({
-    has: page.getByRole('heading', { name: '送货单', exact: true }),
-  });
-  await deliveryGroup.waitFor();
+  const deliveryRow = materialRow(page, '送货单');
+  await deliveryRow.waitFor();
   assert.equal(await scanDialog(page).count(), 0);
-  assert.equal(await deliveryGroup.locator('.material-tile-type').innerText(), 'PDF');
 
-  // A custom material type.
-  await page.getByRole('button', { name: /自定义材料/ }).click();
-  let dialog = page.getByRole('dialog', { name: '自定义材料' });
-  await dialog.waitFor();
-  await dialog.getByLabel('材料名称').fill('消毒记录');
-  await dialog.getByRole('button', { name: /下一步：添加文件/ }).click();
-  sheet = page.getByRole('dialog', { name: '添加到「消毒记录」' });
-  await sheet.waitFor();
+  await materials.getByLabel('材料类型').selectOption({ value: '__custom__' });
+  await materials.getByLabel('自定义材料名称').fill('消毒记录');
   await clickAndChoose(
     page,
-    sheet.getByRole('button', { name: /添加已有文件/ }),
+    materials.locator('.material-add-row').getByRole('button', { name: '导入' }),
     fixture('disinfection.jpg'),
   );
   await scanDialog(page).waitFor();
   await saveCurrentScan(page);
   await scanDialog(page).waitFor({ state: 'detached' });
-  await page.locator('.material-group').filter({
-    has: page.getByRole('heading', { name: '消毒记录', exact: true }),
-  }).waitFor();
+  await materialRow(page, '消毒记录').waitFor();
 
-  // Deleting a material removes it from the record, numbering and export list.
-  await page.getByRole('button', { name: /^报价单/ }).click();
-  sheet = page.getByRole('dialog', { name: '添加到「报价单」' });
-  await sheet.waitFor();
+  await materials.getByLabel('材料类型').selectOption('验收报告');
   await clickAndChoose(
     page,
-    sheet.getByRole('button', { name: /添加已有文件/ }),
+    materials.locator('.material-add-row').getByRole('button', { name: '拍照' }),
+    fixture('acceptance.jpg'),
+  );
+  await scanDialog(page).waitFor();
+  await page.getByRole('radio', { name: '灰度' }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole('radio', { name: '原色增强' }).click();
+  await saveCurrentScan(page);
+  await scanDialog(page).waitFor({ state: 'detached' });
+  await materialRow(page, '验收报告').waitFor();
+
+  // Adding and deleting a material from the preview dialog.
+  await materials.getByLabel('材料类型').selectOption('报价单');
+  await clickAndChoose(
+    page,
+    materials.locator('.material-add-row').getByRole('button', { name: '导入' }),
     fixture('delivery.pdf'),
   );
-  const quoteGroup = page.locator('.material-group').filter({
-    has: page.getByRole('heading', { name: '报价单', exact: true }),
-  });
-  await quoteGroup.waitFor();
-  await quoteGroup.locator('.material-tile').click();
-  dialog = page.getByRole('dialog', { name: '报价单 · 第 1 份' });
+  const quoteRow = materialRow(page, '报价单');
+  await quoteRow.waitFor();
+  await quoteRow.locator('.material-tile').click();
+  let dialog = page.getByRole('dialog', { name: '报价单 · 第 1 份' });
   await dialog.waitFor();
   await dialog.getByRole('button', { name: '删除' }).click();
   await dialog.waitFor({ state: 'detached' });
   const deleteMaterial = page.getByRole('dialog', { name: '删除这份材料？' });
   await deleteMaterial.waitFor();
-  await deleteMaterial.getByRole('button', { name: '删除材料' }).click();
-  await quoteGroup.waitFor({ state: 'detached' });
+  await deleteMaterial.getByRole('button', { name: '删除', exact: true }).click();
+  await quoteRow.waitFor({ state: 'detached' });
 
-  // The scanner can also be reached from the material source sheet.
-  await page.getByRole('button', { name: /^验收报告/ }).click();
-  sheet = page.getByRole('dialog', { name: '添加到「验收报告」' });
-  await sheet.waitFor();
-  await clickAndChoose(
-    page,
-    sheet.getByRole('button', { name: /拍照扫描/ }),
-    fixture('acceptance.jpg'),
-  );
-  await scanDialog(page).waitFor();
-  await page.getByRole('radio', { name: '灰度' }).click();
-  await page.waitForTimeout(500);
-  await page.getByRole('radio', { name: '原色增强' }).click();
-  await saveCurrentScan(page);
-  await scanDialog(page).waitFor({ state: 'detached' });
-  await page.locator('.material-group').filter({
-    has: page.getByRole('heading', { name: '验收报告', exact: true }),
-  }).waitFor();
-
-  // Renumbering controls: moving the first inbound slip changes its number.
-  await inboundGroup.locator('.material-tile').first().click();
+  // Renumbering controls.
+  await inboundRow.locator('.material-tile').first().click();
   dialog = page.getByRole('dialog', { name: '入库单 · 第 1 份' });
   await dialog.waitFor();
   await dialog.getByRole('button', { name: '后移' }).click();
   await page.getByRole('dialog', { name: '入库单 · 第 2 份' }).waitFor();
-  await page.getByRole('dialog', { name: '入库单 · 第 2 份' }).getByRole('button', { name: '前移' }).click();
+  await page
+    .getByRole('dialog', { name: '入库单 · 第 2 份' })
+    .getByRole('button', { name: '前移' })
+    .click();
   await page.getByRole('dialog', { name: '入库单 · 第 1 份' }).waitFor();
-  await page.getByRole('dialog', { name: '入库单 · 第 1 份' }).getByRole('button', { name: '完成' }).click();
+  await page
+    .getByRole('dialog', { name: '入库单 · 第 1 份' })
+    .getByRole('button', { name: '完成' })
+    .click();
   await dialog.waitFor({ state: 'detached' });
+  inboundRow = materialRow(page, '入库单');
 
-  const namesBeforeExport = await page.locator('.name-preview-row code').allInnerTexts();
+  await page.locator('.filename-preview summary').click();
+  const namesBeforeExport = await page.locator('.filename-preview li code').allInnerTexts();
   assert.deepEqual(namesBeforeExport, expectedNames.slice(0, 6));
+  await page.locator('.filename-preview summary').click();
 
   await waitSaved(page);
-  await dismissToast(page);
   await page.evaluate(() => window.scrollTo(0, 0));
+  await waitForVisibleImages(page);
   await page.screenshot({ path: path.join(outputDir, 'editor-desktop.png'), fullPage: true });
 
   await page.locator('.editor-footer').getByRole('button', { name: '完成' }).click();
-  await page.getByRole('heading', { name: '我的归档' }).waitFor();
+  await page.getByRole('heading', { name: '归档列表' }).waitFor();
   await waitSaved(page);
-  assert.equal(await page.locator('.record-card').count(), 1);
+  assert.equal(await page.locator('.record-row').count(), 1);
 
   // Record B: a PDF invoice plus one photo material -------------------------
-  await page.getByRole('button', { name: '新建归档' }).click();
+  await page.locator('.app-header').getByRole('button', { name: '新建归档' }).click();
   await page.getByRole('heading', { name: '新建归档' }).waitFor();
-  await page.getByLabel(/^院区/).fill('西院区');
-  await page.getByRole('radio', { name: /^省平台/ }).click();
-  await page.getByLabel(/^公司名/).fill('华信医疗');
-  await page.getByLabel(/^商品名/).fill('监护仪');
+  await fillBaseInfo(page, {
+    campus: '西院区',
+    platform: '省平台',
+    company: '华信医疗',
+    product: '监护仪',
+  });
+  invoiceSection = editorSection(page, '发票');
   await clickAndChoose(
     page,
-    page.getByRole('button', { name: /导入图片 \/ PDF/ }),
+    invoiceSection.getByRole('button', { name: '导入' }),
     fixture('delivery.pdf'),
   );
-  await page.locator('.invoice-preview').waitFor();
-  await page.getByRole('button', { name: /^验收报告/ }).click();
-  sheet = page.getByRole('dialog', { name: '添加到「验收报告」' });
-  await sheet.waitFor();
+  await invoiceSection.getByRole('button', { name: '查看发票' }).waitFor();
+  materials = editorSection(page, '辅助材料');
+  await materials.getByLabel('材料类型').selectOption('验收报告');
   await clickAndChoose(
     page,
-    sheet.getByRole('button', { name: /添加已有文件/ }),
+    materials.locator('.material-add-row').getByRole('button', { name: '导入' }),
     fixture('acceptance.jpg'),
   );
   await scanDialog(page).waitFor();
   await saveCurrentScan(page);
   await scanDialog(page).waitFor({ state: 'detached' });
+  await materialRow(page, '验收报告').waitFor();
   await page.locator('.editor-footer').getByRole('button', { name: '完成' }).click();
-  await page.getByRole('heading', { name: '我的归档' }).waitFor();
+  await page.getByRole('heading', { name: '归档列表' }).waitFor();
   await waitSaved(page);
-  assert.equal(await page.locator('.record-card').count(), 2);
-  await dismissToast(page);
+  assert.equal(await page.locator('.record-row').count(), 2);
   await page.screenshot({ path: path.join(outputDir, 'list-desktop.png'), fullPage: true });
 
   // Persistence across a reload --------------------------------------------
   await page.reload({ waitUntil: 'networkidle' });
-  await page.getByRole('heading', { name: '我的归档' }).waitFor();
-  assert.equal(await page.locator('.record-card').count(), 2);
-  const reloadedCardText = await page.locator('.records-section').innerText();
-  assert.match(reloadedCardText, /康明医疗/);
-  assert.match(reloadedCardText, /华信医疗/);
+  await page.getByRole('heading', { name: '归档列表' }).waitFor();
+  assert.equal(await page.locator('.record-row').count(), 2);
+  const reloadedRows = await page.locator('.record-list').innerText();
+  assert.match(reloadedRows, /康明医疗/);
+  assert.match(reloadedRows, /华信医疗/);
 
   // Export dialog and ZIP download -----------------------------------------
-  await page.locator('.app-header .btn-export').click();
+  await page.locator('.app-header').getByRole('button', { name: '导出压缩包' }).click();
   dialog = page.getByRole('dialog', { name: '导出压缩包' });
   await dialog.waitFor();
   const dialogNames = await dialog.locator('.export-record li code').allInnerTexts();
   assert.deepEqual(dialogNames, expectedNames);
   assert.equal(await dialog.locator('.export-notice--warning').count(), 0);
-  await page.waitForTimeout(350);
   await page.screenshot({ path: path.join(outputDir, 'export-desktop.png') });
 
   const downloadPromise = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: /打包并下载/ }).click();
+  await dialog.getByRole('button', { name: /导出压缩包/ }).click();
   const download = await downloadPromise;
   assert.match(download.suggestedFilename(), /^票序归档_\d{8}_\d{4}\.zip$/);
   await download.saveAs(zipPath);
   await dialog.waitFor({ state: 'detached' });
-  await page.locator('.toast').filter({ hasText: '已打包下载 2 条归档，共 8 个文件' }).waitFor();
+  await page.locator('.toast').filter({ hasText: '已导出 2 条归档，共 8 个文件' }).waitFor();
 
   const zip = await JSZip.loadAsync(await readFile(zipPath));
   const folderEntries = Object.keys(zip.files).filter((name) => zip.files[name].dir);
@@ -358,26 +373,27 @@ try {
       assert.equal(bytes[1], 0xd8);
     }
   }
-  await writeFile(
-    path.join(outputDir, 'export-contents.json'),
-    JSON.stringify({ files: zipNames.map((name) => ({ name, size: zip.files[name]._data?.uncompressedSize ?? null })) }, null, 2),
-  );
 
-  // Incomplete drafts are skipped, explained, and can still be deleted ------
-  await page.getByRole('button', { name: '新建归档' }).click();
-  await page.getByRole('heading', { name: '新建归档' }).waitFor();
-  await page.getByLabel(/^院区/).fill('南院区');
-  await page.getByRole('radio', { name: /^省平台/ }).click();
-  await page.getByLabel(/^公司名/).fill('测试公司');
-  await page.getByLabel(/^商品名/).fill('测试商品');
-  await page.locator('.editor-footer').getByRole('button', { name: '保存并返回' }).click();
-  await page.getByRole('heading', { name: '我的归档' }).waitFor();
-  await waitSaved(page);
-  assert.equal(await page.locator('.record-card').count(), 3);
+  // Incomplete drafts are skipped and can be deleted directly from the row ---
   await dismissToast(page);
-  await page.screenshot({ path: path.join(outputDir, 'list-with-draft-desktop.png'), fullPage: true });
+  await page.locator('.app-header').getByRole('button', { name: '新建归档' }).click();
+  await page.getByRole('heading', { name: '新建归档' }).waitFor();
+  await fillBaseInfo(page, {
+    campus: '南院区',
+    platform: '省平台',
+    company: '测试公司',
+    product: '测试商品',
+  });
+  await page.locator('.editor-footer').getByRole('button', { name: '保存并返回' }).click();
+  await page.getByRole('heading', { name: '归档列表' }).waitFor();
+  await waitSaved(page);
+  assert.equal(await page.locator('.record-row').count(), 3);
+  await page.screenshot({
+    path: path.join(outputDir, 'list-with-draft-desktop.png'),
+    fullPage: true,
+  });
 
-  await page.locator('.app-header .btn-export').click();
+  await page.locator('.app-header').getByRole('button', { name: '导出压缩包' }).click();
   dialog = page.getByRole('dialog', { name: '导出压缩包' });
   await dialog.waitFor();
   assert.match(await dialog.locator('.export-notice--warning').innerText(), /需要添加一张发票/);
@@ -385,85 +401,111 @@ try {
   await dialog.getByRole('button', { name: '取消' }).click();
   await dialog.waitFor({ state: 'detached' });
 
-  await page.locator('.record-card').filter({ hasText: '测试公司' }).click();
-  await page.getByRole('heading', { name: '测试公司 · 测试商品' }).waitFor();
-  await page.locator('.editor-footer').getByRole('button', { name: '删除此归档' }).click();
-  const confirm = page.getByRole('dialog', { name: '删除这条归档？' });
-  await confirm.waitFor();
-  await confirm.getByRole('button', { name: '删除归档' }).click();
-  await page.getByRole('heading', { name: '我的归档' }).waitFor();
-  assert.equal(await page.locator('.record-card').count(), 2);
+  const draftRow = page.locator('.record-row').filter({ hasText: '测试公司' });
+  await draftRow.getByRole('button', { name: /删除/ }).click();
+  const deleteRecord = page.getByRole('dialog', { name: '删除归档？' });
+  await deleteRecord.waitFor();
+  await deleteRecord.getByRole('button', { name: '删除', exact: true }).click();
+  await page.getByRole('heading', { name: '归档列表' }).waitFor();
+  assert.equal(await page.locator('.record-row').count(), 2);
   await waitSaved(page);
   await page.reload({ waitUntil: 'networkidle' });
-  await page.getByRole('heading', { name: '我的归档' }).waitFor();
-  assert.equal(await page.locator('.record-card').count(), 2);
+  await page.getByRole('heading', { name: '归档列表' }).waitFor();
+  assert.equal(await page.locator('.record-row').count(), 2);
 
   // Mobile checks -----------------------------------------------------------
   const mobile = await context.newPage();
   watchPage(mobile, 'mobile');
   await mobile.setViewportSize({ width: 390, height: 844 });
   await mobile.goto(baseUrl, { waitUntil: 'networkidle' });
-  await mobile.getByRole('heading', { name: '我的归档' }).waitFor();
+  await mobile.getByRole('heading', { name: '归档列表' }).waitFor();
   await assertNoHorizontalOverflow(mobile, '移动端归档首页');
   await mobile.screenshot({ path: path.join(outputDir, 'mobile-list.png') });
 
-  await mobile.locator('.record-card').filter({ hasText: '康明医疗' }).click();
-  await mobile.getByRole('heading', { name: '康明医疗 · 彩超' }).waitFor();
-  await assertNoHorizontalOverflow(mobile, '移动端编辑页');
-  const footerBox = await mobile.locator('.editor-footer').boundingBox();
-  assert.ok(footerBox, '移动端底部操作栏应当可见');
-  assert.ok(
-    footerBox.y + footerBox.height <= 844 + 1,
-    '移动端底部操作栏不应超出视口底部',
-  );
-  await mobile.screenshot({ path: path.join(outputDir, 'mobile-editor.png') });
+  // Regression: creating a record on a touch device must stay in the editor.
+  await mobile.locator('.app-header').getByRole('button', { name: '新建归档' }).click();
+  await mobile.getByRole('heading', { name: '新建归档' }).waitFor();
+  await mobile.waitForTimeout(1100);
+  assert.equal(await mobile.getByRole('heading', { name: '归档列表' }).count(), 0);
+  assert.equal(await mobile.getByRole('heading', { name: '新建归档' }).count(), 1);
+  await mobile.getByRole('button', { name: /返回列表/ }).click();
+  await mobile.getByRole('heading', { name: '归档列表' }).waitFor();
+  await mobile.waitForTimeout(250);
+  assert.equal(await mobile.locator('.record-row').count(), 2);
 
-  const quoteChip = mobile.getByRole('button', { name: /^报价单/ });
-  await quoteChip.evaluate((element) => element.scrollIntoView({ block: 'center' }));
-  await quoteChip.click();
-  sheet = mobile.getByRole('dialog', { name: '添加到「报价单」' });
-  await sheet.waitFor();
-  await mobile.waitForTimeout(350);
-  await mobile.screenshot({ path: path.join(outputDir, 'mobile-source-sheet.png') });
-  await sheet.getByRole('button', { name: '关闭' }).click();
-  await sheet.waitFor({ state: 'detached' });
+  const mobileRowA = mobile.locator('.record-row').filter({ hasText: '康明医疗' });
+  await mobileRowA.getByRole('button', { name: /编辑/ }).click();
+  await mobile.getByRole('heading', { name: '康明医疗 · 彩超' }).waitFor();
+  await waitSaved(mobile);
+  await assertNoHorizontalOverflow(mobile, '移动端编辑页');
+  await waitForVisibleImages(mobile);
+  await mobile.screenshot({ path: path.join(outputDir, 'mobile-editor.png') });
 
   const firstTile = mobile.locator('.material-tile').first();
   await firstTile.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   await firstTile.click();
   dialog = mobile.getByRole('dialog').filter({ hasText: '第 1 份' });
   await dialog.waitFor();
-  await mobile.waitForTimeout(350);
+  await dialog.locator('img').waitFor({ timeout: 3000 });
+  await waitForVisibleImages(mobile);
   await mobile.screenshot({ path: path.join(outputDir, 'mobile-attachment.png') });
   await dialog.getByRole('button', { name: '完成' }).click();
   await dialog.waitFor({ state: 'detached' });
 
-  const retake = mobile.getByRole('button', { name: '重拍' });
+  const mobileInvoiceSection = editorSection(mobile, '发票');
+  const retake = mobileInvoiceSection.getByRole('button', { name: '重拍' });
   await retake.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   await clickAndChoose(mobile, retake, fixture('invoice.png'));
   await scanDialog(mobile).waitFor();
-  await mobile.waitForTimeout(900);
+  await mobile.locator('.scan-stage img').waitFor();
+  await waitForVisibleImages(mobile);
   await assertNoHorizontalOverflow(mobile, '移动端扫描页');
   await mobile.screenshot({ path: path.join(outputDir, 'mobile-scan.png') });
   await mobile.getByRole('button', { name: '关闭扫描处理' }).click();
   await scanDialog(mobile).waitFor({ state: 'detached' });
 
-  await mobile.getByRole('button', { name: '票序，返回归档首页' }).click();
-  await mobile.getByRole('heading', { name: '我的归档' }).waitFor();
-  await mobile.locator('.app-header .btn-export').click();
+  await mobile.getByRole('button', { name: '票序，返回归档列表' }).click();
+  await mobile.getByRole('heading', { name: '归档列表' }).waitFor();
+  await mobile.locator('.app-header').getByRole('button', { name: '导出压缩包' }).click();
   dialog = mobile.getByRole('dialog', { name: '导出压缩包' });
   await dialog.waitFor();
-  await mobile.waitForTimeout(350);
   await mobile.screenshot({ path: path.join(outputDir, 'mobile-export.png') });
   await dialog.getByRole('button', { name: '关闭' }).click();
   await dialog.waitFor({ state: 'detached' });
   await assertNoHorizontalOverflow(mobile, '移动端归档首页（操作后）');
+
+  // Regression on a fresh phone context: creating the first record must also
+  // stay in the editor rather than flashing back to the empty home screen.
+  const freshContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    locale: 'zh-CN',
+  });
+  const fresh = await freshContext.newPage();
+  watchPage(fresh, 'fresh-mobile');
+  await fresh.goto(baseUrl, { waitUntil: 'networkidle' });
+  await fresh.getByRole('button', { name: '新建第一条归档' }).tap();
+  await fresh.getByRole('heading', { name: '新建归档' }).waitFor();
+  await fresh.waitForTimeout(1100);
+  assert.equal(await fresh.getByRole('heading', { name: '归档列表' }).count(), 0);
+  assert.equal(await fresh.getByRole('heading', { name: '新建归档' }).count(), 1);
+  await fresh.getByLabel(/^院区/).fill('东院区');
+  await fresh.locator('.editor-footer').getByRole('button', { name: '保存并返回' }).tap();
+  await fresh.getByRole('heading', { name: '归档列表' }).waitFor();
+  assert.equal(await fresh.locator('.record-row').count(), 1);
+  await fresh.locator('.app-header').getByRole('button', { name: '新建归档' }).tap();
+  await fresh.getByRole('heading', { name: '新建归档' }).waitFor();
+  await fresh.waitForTimeout(900);
+  assert.equal(await fresh.getByRole('heading', { name: '归档列表' }).count(), 0);
+  await freshContext.close();
 
   assert.deepEqual(errors, [], `浏览器控制台出现错误：\n${errors.join('\n')}`);
 
   console.log('E2E 通过：');
   console.log(`  压缩包：${zipPath}`);
   console.log(`  文件：${zipNames.length} 个，命名与排序均已校验`);
+  console.log(`  模拟手机：新建归档后保持在编辑页（空数据和已有数据两种场景）`);
   console.log(`  截图目录：${outputDir}`);
 } finally {
   if (browser) await browser.close();

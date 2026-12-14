@@ -1,62 +1,159 @@
-import { useId } from 'react';
-import { Eye, FilePlus2, Plus } from 'lucide-react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { Attachment, MaterialGroup } from '../types';
+import {
+  INVOICE_LABEL,
+  MATERIAL_LABELS,
+  RECORD_FIELD_MAX_LENGTH,
+} from '../constants';
+import {
+  hasInvalidFilenameCharacters,
+  sanitizeFilenamePart,
+} from '../lib/naming';
 import { FileThumbnail } from './FileThumbnail';
-import { CategoryIcon } from './CategoryIcon';
-import { isPdfAttachment } from '../lib/files';
+
+const CUSTOM_VALUE = '__custom__';
 
 interface MaterialsSectionProps {
   groups: MaterialGroup[];
-  availableLabels: string[];
-  onAddLabel: (label: string) => void;
-  onAddCustom: () => void;
-  onAddMore: (label: string) => void;
+  onAdd: (label: string, mode: 'camera' | 'import') => void;
   onPreview: (attachment: Attachment) => void;
 }
 
-export function MaterialsSection({
-  groups,
-  availableLabels,
-  onAddLabel,
-  onAddCustom,
-  onAddMore,
-  onPreview,
-}: MaterialsSectionProps) {
-  const titleId = `${useId().replace(/:/g, '')}-materials-title`;
-  const hasGroups = groups.length > 0;
+export function MaterialsSection({ groups, onAdd, onPreview }: MaterialsSectionProps) {
+  const headingId = `${useId().replace(/:/g, '')}-materials`;
+  const [choice, setChoice] = useState('');
+  const [customName, setCustomName] = useState('');
+  const [pendingCustomLabel, setPendingCustomLabel] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const availableLabels = useMemo<string[]>(
+    () => MATERIAL_LABELS.filter((label) => !groups.some((group) => group.label === label)),
+    [groups],
+  );
+  const existingLabels = useMemo(
+    () =>
+      new Set(
+        [...MATERIAL_LABELS, ...groups.map((group) => group.label)]
+          .map((label) => sanitizeFilenamePart(label))
+          .filter(Boolean),
+      ),
+    [groups],
+  );
+  const activeChoice =
+    choice === CUSTOM_VALUE || availableLabels.includes(choice)
+      ? choice
+      : availableLabels[0] ?? CUSTOM_VALUE;
+  const customMode = activeChoice === CUSTOM_VALUE;
+
+  useEffect(() => {
+    if (choice && choice !== CUSTOM_VALUE && !availableLabels.includes(choice)) {
+      setChoice('');
+    }
+  }, [availableLabels, choice]);
+
+  useEffect(() => {
+    if (pendingCustomLabel && groups.some((group) => group.label === pendingCustomLabel)) {
+      setChoice('');
+      setCustomName('');
+      setPendingCustomLabel('');
+      setError(null);
+    }
+  }, [groups, pendingCustomLabel]);
+
+  const handleAdd = (mode: 'camera' | 'import') => {
+    if (activeChoice !== CUSTOM_VALUE) {
+      if (!activeChoice) return;
+      setError(null);
+      onAdd(activeChoice, mode);
+      return;
+    }
+
+    const label = customName.trim();
+    if (!label) {
+      setError('请填写材料名称');
+      return;
+    }
+    if (hasInvalidFilenameCharacters(label)) {
+      setError('材料名称不能包含 / \\ : * ? " < > |');
+      return;
+    }
+    if (label === INVOICE_LABEL) {
+      setError('请在发票区域添加发票');
+      return;
+    }
+    if (existingLabels.has(sanitizeFilenamePart(label))) {
+      setError('这个材料类型已经存在');
+      return;
+    }
+
+    setError(null);
+    setPendingCustomLabel(label);
+    onAdd(label, mode);
+  };
 
   return (
-    <section className="panel editor-panel" aria-labelledby={titleId}>
-      <header className="panel-head">
-        <div>
-          <p className="panel-kicker">03 · 辅助材料</p>
-          <h2 id={titleId}>把配套材料收进来</h2>
-        </div>
-        <span className="panel-count">可多份 · 自动编号</span>
-      </header>
+    <section className="editor-section" aria-labelledby={headingId}>
+      <div className="section-head">
+        <h2 id={headingId}>辅助材料</h2>
+        <span className="section-hint">同类多份按顺序编号</span>
+      </div>
 
-      {hasGroups && (
-        <div className="material-groups">
+      <div className="material-add-row">
+        <span className="material-add-label">添加</span>
+        <select
+          className="select"
+          aria-label="材料类型"
+          value={activeChoice}
+          onChange={(event) => {
+            setChoice(event.target.value);
+            setError(null);
+          }}
+        >
+          {availableLabels.map((label) => (
+            <option key={label} value={label}>
+              {label}
+            </option>
+          ))}
+          <option value={CUSTOM_VALUE}>自定义材料…</option>
+        </select>
+        {customMode && (
+          <input
+            className="input material-custom-input"
+            value={customName}
+            onChange={(event) => {
+              setCustomName(event.target.value);
+              setError(null);
+            }}
+            placeholder="材料名称"
+            maxLength={RECORD_FIELD_MAX_LENGTH.customMaterial}
+            aria-label="自定义材料名称"
+            autoComplete="off"
+          />
+        )}
+        <button
+          type="button"
+          className="btn btn-sm btn-secondary"
+          onClick={() => handleAdd('camera')}
+        >
+          拍照
+        </button>
+        <button type="button" className="btn btn-sm btn-secondary" onClick={() => handleAdd('import')}>
+          导入
+        </button>
+      </div>
+      {error && <p className="field-note field-note--error">{error}</p>}
+
+      {groups.length > 0 && (
+        <div className="material-rows">
           {groups.map((group) => (
-            <section className="material-group" key={group.label}>
-              <header className="material-group-head">
-                <div className="material-group-title">
-                  <span className="material-group-icon">
-                    <CategoryIcon label={group.label} size={18} />
-                  </span>
-                  <h3>{group.label}</h3>
-                  <span className="material-group-count">{group.attachments.length} 份</span>
-                </div>
-                <button
-                  type="button"
-                  className="chip-button"
-                  onClick={() => onAddMore(group.label)}
-                >
-                  <Plus size={15} aria-hidden="true" />
-                  继续添加
-                </button>
-              </header>
-              <div className="material-grid">
+            <div className="material-row" key={group.label}>
+              <div className="material-row-head">
+                <span className="material-row-name" title={group.label}>
+                  {group.label}
+                </span>
+                <span className="material-row-count">{group.attachments.length}</span>
+              </div>
+              <div className="material-tiles">
                 {group.attachments.map((attachment, index) => (
                   <button
                     type="button"
@@ -67,43 +164,29 @@ export function MaterialsSection({
                   >
                     <FileThumbnail attachment={attachment} fit="contain" />
                     <span className="material-tile-index">{index + 1}</span>
-                    {isPdfAttachment(attachment) && <span className="material-tile-type">PDF</span>}
-                    <span className="material-tile-view" aria-hidden="true">
-                      <Eye size={15} />
-                    </span>
                   </button>
                 ))}
               </div>
-            </section>
+              <div className="material-row-actions">
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => onAdd(group.label, 'camera')}
+                >
+                  拍照
+                </button>
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => onAdd(group.label, 'import')}
+                >
+                  导入
+                </button>
+              </div>
+            </div>
           ))}
-          <p className="mini-note material-note">点按缩略图，可查看、调整顺序或删除这一份材料。</p>
         </div>
       )}
-
-      <div className={`material-add ${hasGroups ? 'material-add--after-groups' : ''}`}>
-        <div className="material-add-head">
-          <h3>{hasGroups ? '继续添加其他材料' : '需要添加哪些材料？'}</h3>
-          <p>点选材料类型后，再选择拍照或导入文件。</p>
-        </div>
-        <div className="material-chips">
-          {availableLabels.map((label) => (
-            <button
-              type="button"
-              className="material-chip"
-              key={label}
-              onClick={() => onAddLabel(label)}
-            >
-              <CategoryIcon label={label} size={16} />
-              <span>{label}</span>
-              <Plus size={14} className="material-chip-plus" aria-hidden="true" />
-            </button>
-          ))}
-          <button type="button" className="material-chip material-chip--custom" onClick={onAddCustom}>
-            <FilePlus2 size={16} aria-hidden="true" />
-            <span>自定义材料</span>
-          </button>
-        </div>
-      </div>
     </section>
   );
 }

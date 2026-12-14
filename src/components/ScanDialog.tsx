@@ -6,15 +6,6 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react';
-import {
-  Check,
-  Crop,
-  LoaderCircle,
-  RotateCw,
-  SkipForward,
-  TriangleAlert,
-  X,
-} from 'lucide-react';
 import type { NewAttachmentInput } from '../types';
 import { Modal } from './Modal';
 import {
@@ -409,10 +400,9 @@ export function ScanDialog({ files, label, onAccept, onClose }: ScanDialogProps)
             disabled={saveBusy}
             aria-label="关闭扫描处理"
           >
-            <X size={20} />
+            关闭
           </button>
           <div className="scan-heading">
-            <span className="scan-kicker">扫描处理</span>
             <div className="scan-title-row">
               <h2>{label}</h2>
               <span className="scan-progress">
@@ -420,7 +410,6 @@ export function ScanDialog({ files, label, onAccept, onClose }: ScanDialogProps)
               </span>
             </div>
           </div>
-          <span className="scan-header-space" aria-hidden="true" />
         </header>
 
         <div className="scan-filebar">
@@ -433,9 +422,6 @@ export function ScanDialog({ files, label, onAccept, onClose }: ScanDialogProps)
         <div className="scan-stage">
           {fatalImageError ? (
             <div className="scan-fallback">
-              <span className="scan-fallback-icon">
-                <TriangleAlert size={28} aria-hidden="true" />
-              </span>
               <h3>{decodeError ? '这张图片暂时读不出来' : '处理预览时出了点问题'}</h3>
               <p>{decodeError || previewError}</p>
               <p className="scan-fallback-note">你可以保留未处理的原文件继续，或跳过这张换一张照片。</p>
@@ -454,7 +440,6 @@ export function ScanDialog({ files, label, onAccept, onClose }: ScanDialogProps)
               </div>
               {(decodeBusy || previewBusy) && (
                 <div className="scan-stage-busy" role="status">
-                  <LoaderCircle size={22} className="spin" aria-hidden="true" />
                   <span>{decodeBusy ? '正在读取图片…' : '正在生成预览…'}</span>
                 </div>
               )}
@@ -469,11 +454,9 @@ export function ScanDialog({ files, label, onAccept, onClose }: ScanDialogProps)
           {fatalImageError ? (
             <div className="scan-actions">
               <button type="button" className="btn btn-scan-ghost" onClick={handleSkip} disabled={saveBusy}>
-                <SkipForward size={17} aria-hidden="true" />
                 {index < files.length - 1 ? '跳过这张' : '取消'}
               </button>
               <button type="button" className="btn btn-scan-primary" onClick={acceptOriginal} disabled={saveBusy}>
-                <Check size={18} aria-hidden="true" />
                 保留原图并继续
               </button>
             </div>
@@ -492,7 +475,6 @@ export function ScanDialog({ files, label, onAccept, onClose }: ScanDialogProps)
                   取消
                 </button>
                 <button type="button" className="btn btn-scan-primary" onClick={applyCropEditing}>
-                  <Crop size={17} aria-hidden="true" />
                   应用裁剪
                 </button>
               </div>
@@ -532,7 +514,6 @@ export function ScanDialog({ files, label, onAccept, onClose }: ScanDialogProps)
                   title="旋转 90°；如有裁剪边角，旋转后会重置"
                   disabled={saveBusy || previewBusy || decodeBusy}
                 >
-                  <RotateCw size={16} aria-hidden="true" />
                   旋转
                   {rotation !== 0 && <span className="scan-tool-value">{rotation}°</span>}
                 </button>
@@ -542,7 +523,6 @@ export function ScanDialog({ files, label, onAccept, onClose }: ScanDialogProps)
                   onClick={startCropEditing}
                   disabled={saveBusy || previewBusy || decodeBusy}
                 >
-                  <Crop size={16} aria-hidden="true" />
                   {cropIsActive ? '调整边角' : '裁剪矫正'}
                 </button>
                 <span className="scan-tools-note">
@@ -551,7 +531,6 @@ export function ScanDialog({ files, label, onAccept, onClose }: ScanDialogProps)
               </div>
               {saveError && (
                 <p className="scan-inline-error" role="alert">
-                  <TriangleAlert size={15} aria-hidden="true" />
                   {saveError}
                 </p>
               )}
@@ -562,7 +541,6 @@ export function ScanDialog({ files, label, onAccept, onClose }: ScanDialogProps)
                   onClick={handleSkip}
                   disabled={saveBusy}
                 >
-                  <SkipForward size={17} aria-hidden="true" />
                   {files.length > 1 ? '跳过这张' : '取消'}
                 </button>
                 <button
@@ -571,11 +549,6 @@ export function ScanDialog({ files, label, onAccept, onClose }: ScanDialogProps)
                   onClick={handleSave}
                   disabled={saveBusy || previewBusy || decodeBusy || !decoded}
                 >
-                  {saveBusy ? (
-                    <LoaderCircle size={18} className="spin" aria-hidden="true" />
-                  ) : (
-                    <Check size={18} aria-hidden="true" />
-                  )}
                   {saveBusy ? '正在保存…' : transformed ? '保存扫描件' : '保存原图'}
                 </button>
               </div>

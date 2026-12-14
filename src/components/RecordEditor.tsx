@@ -1,20 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  Check,
-  Plus,
-  Trash2,
-} from 'lucide-react';
 import type { ArchiveRecord, Attachment, NewAttachmentInput } from '../types';
-import { INVOICE_LABEL, MATERIAL_LABELS } from '../constants';
+import { INVOICE_LABEL } from '../constants';
 import {
   getInvoice,
   groupMaterials,
   isRecordEmpty,
   isRecordReady,
   listRecordFiles,
-  platformName,
-  recordBaseNamePreview,
   recordDisplayTitle,
 } from '../lib/naming';
 import { isImageFile, isPdfFile, pickFiles } from '../lib/files';
@@ -22,9 +14,6 @@ import { createId } from '../lib/id';
 import { BaseInfoSection } from './BaseInfoSection';
 import { InvoiceSection } from './InvoiceSection';
 import { MaterialsSection } from './MaterialsSection';
-import { NamingCard } from './NamingCard';
-import { SourceSheet } from './SourceSheet';
-import { CustomMaterialDialog } from './CustomMaterialDialog';
 import { ScanDialog } from './ScanDialog';
 import { AttachmentDialog } from './AttachmentDialog';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -43,7 +32,6 @@ interface RecordEditorProps {
   notify: (message: string, tone?: 'success' | 'warning' | 'error') => void;
 }
 
-type SourceTarget = { kind: 'invoice' | 'material'; label: string };
 type PendingDelete =
   | { type: 'record' }
   | { type: 'attachment'; attachment: Attachment; label: string; position: number };
@@ -77,8 +65,6 @@ export function RecordEditor({
   suggestions,
   notify,
 }: RecordEditorProps) {
-  const [sourceTarget, setSourceTarget] = useState<SourceTarget | null>(null);
-  const [customMaterialOpen, setCustomMaterialOpen] = useState(false);
   const [scanQueue, setScanQueue] = useState<{
     files: File[];
     kind: 'invoice' | 'material';
@@ -90,11 +76,14 @@ export function RecordEditor({
 
   const invoice = getInvoice(record.attachments);
   const materialGroups = useMemo(() => groupMaterials(record.attachments), [record.attachments]);
-  const availableLabels = MATERIAL_LABELS.filter(
-    (label) => !materialGroups.some((group) => group.label === label),
-  );
   const ready = isRecordReady(record);
   const namedFiles = listRecordFiles(record);
+  const hasBase = Boolean(
+    record.campus.trim() &&
+      record.platform &&
+      record.company.trim() &&
+      record.product.trim(),
+  );
   const previewEntry = previewAttachmentId
     ? namedFiles.find((entry) => entry.attachment.id === previewAttachmentId) ?? null
     : null;
@@ -108,12 +97,8 @@ export function RecordEditor({
   const previewPosition = previewEntry
     ? previewGroup.findIndex((entry) => entry.attachment.id === previewEntry.attachment.id) + 1
     : 0;
-  const title = recordDisplayTitle(record) === '未完成归档' ? '新建归档' : recordDisplayTitle(record);
-  const subtitleParts = [
-    record.campus.trim(),
-    platformName(record.platform),
-    record.attachments.length > 0 ? `${record.attachments.length} 份文件` : '还没有文件',
-  ].filter(Boolean);
+  const title =
+    recordDisplayTitle(record) === '未完成归档' ? '新建归档' : recordDisplayTitle(record);
 
   const appendAttachments = (
     kind: 'invoice' | 'material',
@@ -124,7 +109,10 @@ export function RecordEditor({
       if (kind === 'invoice') {
         return {
           ...current,
-          attachments: [attachments[0], ...current.attachments.filter((item) => item.kind !== 'invoice')],
+          attachments: [
+            attachments[0],
+            ...current.attachments.filter((item) => item.kind !== 'invoice'),
+          ],
         };
       }
       return { ...current, attachments: [...current.attachments, ...attachments] };
@@ -142,10 +130,6 @@ export function RecordEditor({
       }),
     );
     appendAttachments(kind, attachments);
-    notify(
-      kind === 'invoice' ? '已添加发票' : `已添加 ${attachments.length} 份${label}`,
-      'success',
-    );
   };
 
   const handleIncomingFiles = (
@@ -208,54 +192,20 @@ export function RecordEditor({
   };
 
   const closeScanDialog = () => {
-    const savedCount = scanSavedRef.current;
-    const target = scanQueue;
     scanSavedRef.current = 0;
     setScanQueue(null);
-    if (savedCount > 0 && target) {
-      notify(
-        target.kind === 'invoice' ? '已添加发票' : `已添加 ${savedCount} 份${target.label}`,
-        'success',
-      );
-    }
-  };
-
-  const handleSourceCamera = () => {
-    if (!sourceTarget) return;
-    const target = sourceTarget;
-    setSourceTarget(null);
-    void pickAndHandle(target.kind, target.label, 'camera');
-  };
-
-  const handleSourceImport = () => {
-    if (!sourceTarget) return;
-    const target = sourceTarget;
-    setSourceTarget(null);
-    void pickAndHandle(target.kind, target.label, 'import');
-  };
-
-  const handleCustomConfirm = (label: string) => {
-    setCustomMaterialOpen(false);
-    setSourceTarget({ kind: 'material', label });
   };
 
   const moveAttachment = (attachmentId: string, direction: -1 | 1) => {
     onUpdate((current) => {
-      const entry = listRecordFiles(current).find(
-        (item) => item.attachment.id === attachmentId,
-      );
+      const entry = listRecordFiles(current).find((item) => item.attachment.id === attachmentId);
       if (!entry) return current;
       const group = current.attachments.filter(
-        (item) =>
-          item.kind === entry.attachment.kind && item.label === entry.label,
+        (item) => item.kind === entry.attachment.kind && item.label === entry.label,
       );
       const position = group.findIndex((item) => item.id === attachmentId);
       const targetPosition = position + direction;
-      if (
-        position < 0 ||
-        targetPosition < 0 ||
-        targetPosition >= group.length
-      ) {
+      if (position < 0 || targetPosition < 0 || targetPosition >= group.length) {
         return current;
       }
       const reordered = [...group];
@@ -289,100 +239,74 @@ export function RecordEditor({
       ...current,
       attachments: current.attachments.filter((item) => item.id !== target.attachment.id),
     }));
-    notify(target.attachment.kind === 'invoice' ? '已移除发票' : '已删除这份材料', 'success');
   };
 
   return (
     <div className="page page--editor">
-      <div className="editor-topline">
-        <button type="button" className="back-link" onClick={onBack}>
-          <ArrowLeft size={17} aria-hidden="true" />
-          返回归档
+      <div className="editor-nav">
+        <button type="button" className="link-button" onClick={onBack}>
+          ← 返回列表
         </button>
-        <span className={`editor-state ${ready ? 'editor-state--ready' : ''}`}>
-          {ready ? '可导出' : '编辑中，自动保存'}
+        <span className={`status ${ready ? 'status--ready' : 'status--draft'}`}>
+          {ready ? '可导出' : '待完善'}
         </span>
       </div>
 
-      <header className="editor-heading">
-        <div>
-          <p className="eyebrow">归档编辑</p>
-          <h1>{title}</h1>
-          <p className="editor-subtitle">
-            {subtitleParts.length > 0
-              ? subtitleParts.join(' · ')
-              : '填写基础信息，拍下发票，再按需添加辅助材料。'}
-          </p>
-        </div>
-      </header>
-
-      <div className="editor-grid">
-        <div className="editor-main">
-          <BaseInfoSection record={record} onUpdate={onUpdate} suggestions={suggestions} />
-          <InvoiceSection
-            invoice={invoice}
-            onCamera={() => void pickAndHandle('invoice', INVOICE_LABEL, 'camera')}
-            onImport={() => void pickAndHandle('invoice', INVOICE_LABEL, 'import')}
-            onPreview={(attachment) => setPreviewAttachmentId(attachment.id)}
-            onRemove={(attachment) => requestDeleteAttachment(attachment, 1)}
-          />
-          <MaterialsSection
-            groups={materialGroups}
-            availableLabels={availableLabels}
-            onAddLabel={(label) => setSourceTarget({ kind: 'material', label })}
-            onAddCustom={() => setCustomMaterialOpen(true)}
-            onAddMore={(label) => setSourceTarget({ kind: 'material', label })}
-            onPreview={(attachment) => setPreviewAttachmentId(attachment.id)}
-          />
-        </div>
-        <NamingCard record={record} />
+      <div className="editor-title-row">
+        <h1>{title}</h1>
+        <span className="editor-file-count">{record.attachments.length} 个文件</span>
       </div>
+
+      <BaseInfoSection record={record} onUpdate={onUpdate} suggestions={suggestions} />
+      <InvoiceSection
+        invoice={invoice}
+        onCamera={() => void pickAndHandle('invoice', INVOICE_LABEL, 'camera')}
+        onImport={() => void pickAndHandle('invoice', INVOICE_LABEL, 'import')}
+        onPreview={(attachment) => setPreviewAttachmentId(attachment.id)}
+        onRemove={(attachment) => requestDeleteAttachment(attachment, 1)}
+      />
+      <MaterialsSection
+        groups={materialGroups}
+        onAdd={(label, mode) => void pickAndHandle('material', label, mode)}
+        onPreview={(attachment) => setPreviewAttachmentId(attachment.id)}
+      />
+
+      {hasBase && namedFiles.length > 0 && (
+        <details className="filename-preview">
+          <summary>文件名预览（{namedFiles.length}）</summary>
+          <ul>
+            {namedFiles.map((entry) => (
+              <li key={entry.attachment.id}>
+                <code>{entry.fileName}</code>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       <div className="editor-footer">
         <div className="editor-footer-left">
           {!isRecordEmpty(record) && (
             <button
               type="button"
-              className="btn btn-quiet-danger"
+              className="btn btn-sm btn-danger-text"
               onClick={() => setPendingDelete({ type: 'record' })}
             >
-              <Trash2 size={16} aria-hidden="true" />
-              删除此归档
+              删除归档
             </button>
           )}
         </div>
         <div className="editor-footer-right">
           {ready && (
-            <button type="button" className="btn btn-secondary btn-large" onClick={onNewRecord}>
-              <Plus size={18} aria-hidden="true" />
+            <button type="button" className="btn btn-secondary" onClick={onNewRecord}>
               再录一条
             </button>
           )}
-          <button type="button" className="btn btn-primary btn-large" onClick={onBack}>
-            <Check size={18} aria-hidden="true" />
+          <button type="button" className="btn btn-primary" onClick={onBack}>
             {ready ? '完成' : '保存并返回'}
           </button>
         </div>
       </div>
-
-      {sourceTarget && (
-        <SourceSheet
-          label={sourceTarget.label}
-          kind={sourceTarget.kind}
-          onCamera={handleSourceCamera}
-          onImport={handleSourceImport}
-          onClose={() => setSourceTarget(null)}
-        />
-      )}
-
-      {customMaterialOpen && (
-        <CustomMaterialDialog
-          existingLabels={materialGroups.map((group) => group.label)}
-          previewBase={recordBaseNamePreview(record)}
-          onClose={() => setCustomMaterialOpen(false)}
-          onConfirm={handleCustomConfirm}
-        />
-      )}
 
       {scanQueue && (
         <ScanDialog
@@ -402,9 +326,7 @@ export function RecordEditor({
           canMoveUp={previewPosition > 1}
           canMoveDown={previewPosition < previewGroup.length}
           onMove={(direction) => moveAttachment(previewEntry.attachment.id, direction)}
-          onDelete={() =>
-            requestDeleteAttachment(previewEntry.attachment, previewPosition)
-          }
+          onDelete={() => requestDeleteAttachment(previewEntry.attachment, previewPosition)}
           onClose={() => setPreviewAttachmentId(null)}
         />
       )}
@@ -413,24 +335,24 @@ export function RecordEditor({
         <ConfirmDialog
           title={
             pendingDelete.type === 'record'
-              ? '删除这条归档？'
+              ? '删除归档？'
               : pendingDelete.attachment.kind === 'invoice'
-                ? '移除这张发票？'
+                ? '移除发票？'
                 : '删除这份材料？'
           }
           description={
             pendingDelete.type === 'record'
-              ? `这条归档${record.attachments.length > 0 ? `和其中的 ${record.attachments.length} 份文件` : ''}会从本机彻底删除，无法恢复。`
+              ? `这条归档${record.attachments.length > 0 ? `及其 ${record.attachments.length} 个文件` : ''}会从本机删除，无法恢复。`
               : pendingDelete.attachment.kind === 'invoice'
-                ? '移除发票后，这条归档需要重新添加发票才能导出。'
-                : `「${pendingDelete.label}」的第 ${pendingDelete.position} 份材料会被删除，同类的其余材料会自动重新编号。`
+                ? '移除后需要重新添加发票才能导出。'
+                : `将删除“${pendingDelete.label}”第 ${pendingDelete.position} 份，同类材料会重新编号。`
           }
           confirmLabel={
             pendingDelete.type === 'record'
-              ? '删除归档'
+              ? '删除'
               : pendingDelete.attachment.kind === 'invoice'
-                ? '移除发票'
-                : '删除材料'
+                ? '移除'
+                : '删除'
           }
           onConfirm={confirmPendingDelete}
           onCancel={() => setPendingDelete(null)}

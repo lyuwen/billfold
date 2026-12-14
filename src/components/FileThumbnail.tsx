@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { FileText } from 'lucide-react';
 import type { Attachment } from '../types';
 import { useObjectUrl } from '../hooks/useObjectUrl';
 import { isImageAttachment, isPdfAttachment } from '../lib/files';
@@ -19,26 +18,40 @@ export function FileThumbnail({ attachment, fit = 'contain', className = '' }: F
     setFailed(false);
   }, [attachment.id, attachment.blob]);
 
-  if (isImageAttachment(attachment) && url && !failed) {
+  if (isImageAttachment(attachment)) {
+    if (!url) {
+      return (
+        <span
+          className={`file-thumbnail-fallback file-thumbnail-loading ${className}`}
+          aria-hidden="true"
+        />
+      );
+    }
+    if (!failed) {
+      return (
+        <img
+          src={url}
+          alt=""
+          className={`file-thumbnail-img file-thumbnail-img--${fit} ${className}`}
+          loading="lazy"
+          draggable={false}
+          onError={() => setFailed(true)}
+        />
+      );
+    }
     return (
-      <img
-        src={url}
-        alt=""
-        className={`file-thumbnail-img file-thumbnail-img--${fit} ${className}`}
-        loading="lazy"
-        draggable={false}
-        onError={() => setFailed(true)}
-      />
+      <span className={`file-thumbnail-fallback ${className}`} aria-label="图片文件">
+        <span className="file-thumbnail-generic">
+          {attachment.fileName.split('.').pop()?.toUpperCase() || '图片'}
+        </span>
+      </span>
     );
   }
 
   if (isPdfAttachment(attachment)) {
     return (
       <span className={`file-thumbnail-fallback ${className}`} aria-label="PDF 文件">
-        <span className="file-thumbnail-pdf">
-          <FileText size={26} aria-hidden="true" />
-          <b>PDF</b>
-        </span>
+        <span className="file-thumbnail-pdf">PDF</span>
       </span>
     );
   }
@@ -46,8 +59,7 @@ export function FileThumbnail({ attachment, fit = 'contain', className = '' }: F
   return (
     <span className={`file-thumbnail-fallback ${className}`} aria-label="文件">
       <span className="file-thumbnail-generic">
-        <FileText size={26} aria-hidden="true" />
-        <b>{attachment.fileName.split('.').pop()?.toUpperCase() || 'FILE'}</b>
+        {attachment.fileName.split('.').pop()?.toUpperCase() || 'FILE'}
       </span>
     </span>
   );
