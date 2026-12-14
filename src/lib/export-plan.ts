@@ -1,6 +1,7 @@
 import { MAX_FILENAME_UTF8_BYTES } from '../constants';
-import type { ArchiveRecord } from '../types';
+import type { ArchiveRecord, NamingConfig } from '../types';
 import {
+  DEFAULT_NAMING_CONFIG,
   listRecordFiles,
   recordDisplayTitle,
   stripExtension,
@@ -54,7 +55,10 @@ function withUniqueSuffix(base: string, suffix: string): string {
  * - each category restarts its numbering at 1, in entry order;
  * - identical output names get a numeric suffix instead of overwriting a file.
  */
-export function buildExportPlan(records: ArchiveRecord[]): ExportPlan {
+export function buildExportPlan(
+  records: ArchiveRecord[],
+  naming: NamingConfig = DEFAULT_NAMING_CONFIG,
+): ExportPlan {
   const ordered = [...records].sort((a, b) => a.createdAt - b.createdAt);
   const files: ExportPlanFile[] = [];
   const included: ExportPlanRecord[] = [];
@@ -65,13 +69,13 @@ export function buildExportPlan(records: ArchiveRecord[]): ExportPlan {
 
   for (const record of ordered) {
     const title = recordDisplayTitle(record);
-    const validationIssues = validateRecord(record).map((issue) => issue.message);
+    const validationIssues = validateRecord(record, naming).map((issue) => issue.message);
     if (validationIssues.length > 0) {
       skipped.push({ recordId: record.id, title, issues: validationIssues });
       continue;
     }
 
-    const namedFiles = listRecordFiles(record);
+    const namedFiles = listRecordFiles(record, naming);
     const nameIssues: string[] = [];
     for (const entry of namedFiles) {
       if (utf8ByteLength(entry.fileName) > MAX_FILENAME_UTF8_BYTES) {
@@ -83,7 +87,7 @@ export function buildExportPlan(records: ArchiveRecord[]): ExportPlan {
         recordId: record.id,
         title,
         issues: [
-          `文件名过长：超过 ${MAX_FILENAME_UTF8_BYTES} 字节，请缩短院区、公司名或商品名`,
+          `文件名过长：超过 ${MAX_FILENAME_UTF8_BYTES} 字节，请调整命名模板或缩短字段`,
         ],
       });
       continue;

@@ -1,10 +1,11 @@
 import { useId } from 'react';
-import type { ArchiveRecord, Platform } from '../types';
+import type { ArchiveRecord, ArchiveTemplate, Platform } from '../types';
 import { RECORD_FIELD_MAX_LENGTH } from '../constants';
-import { hasInvalidFilenameCharacters } from '../lib/naming';
+import { hasInvalidFilenameCharacters, namingTemplateUsesToken } from '../lib/naming';
 
 interface BaseInfoSectionProps {
   record: ArchiveRecord;
+  template: ArchiveTemplate;
   onUpdate: (updater: (record: ArchiveRecord) => ArchiveRecord) => void;
   suggestions: {
     campuses: string[];
@@ -18,11 +19,21 @@ const PLATFORM_OPTIONS: { value: Platform; label: string }[] = [
   { value: 'non-provincial', label: '非省平台' },
 ];
 
-export function BaseInfoSection({ record, onUpdate, suggestions }: BaseInfoSectionProps) {
+export function BaseInfoSection({
+  record,
+  template,
+  onUpdate,
+  suggestions,
+}: BaseInfoSectionProps) {
   const idPrefix = useId().replace(/:/g, '');
   const campusListId = `${idPrefix}-campuses`;
   const companyListId = `${idPrefix}-companies`;
   const productListId = `${idPrefix}-products`;
+  const invoiceTypeNames = template.invoiceTypes.map((type) => type.name);
+  const invoiceTypeRequired = namingTemplateUsesToken(
+    template.namingTemplate,
+    '发票类型',
+  );
 
   const handlePlatformKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
@@ -159,6 +170,32 @@ export function BaseInfoSection({ record, onUpdate, suggestions }: BaseInfoSecti
           {hasInvalidFilenameCharacters(record.product) && (
             <p className="field-note">文件名中的非法字符会替换为下划线。</p>
           )}
+        </div>
+
+        <div className="field field--invoice-type">
+          <label className="field-label" htmlFor={`${idPrefix}-invoice-type`}>
+            发票类型
+            {invoiceTypeRequired && <span className="req">*</span>}
+          </label>
+          <select
+            id={`${idPrefix}-invoice-type`}
+            className="select"
+            value={record.invoiceType}
+            onChange={(event) =>
+              onUpdate((current) => ({ ...current, invoiceType: event.target.value }))
+            }
+            aria-required={invoiceTypeRequired}
+          >
+            <option value="">未选择</option>
+            {invoiceTypeNames.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+            {record.invoiceType && !invoiceTypeNames.includes(record.invoiceType) && (
+              <option value={record.invoiceType}>{record.invoiceType}（不在模板中）</option>
+            )}
+          </select>
         </div>
       </div>
     </section>

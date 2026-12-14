@@ -25,6 +25,7 @@ export interface ArchiveRecord {
   platform: Platform | '';
   company: string;
   product: string;
+  invoiceType: string;
   attachments: Attachment[];
   createdAt: number;
   updatedAt: number;
@@ -36,8 +37,33 @@ export interface MaterialGroup {
 }
 
 export interface RecordIssue {
-  field: 'campus' | 'platform' | 'company' | 'product' | 'invoice' | 'material';
+  field:
+    | 'campus'
+    | 'platform'
+    | 'company'
+    | 'product'
+    | 'invoiceType'
+    | 'invoice'
+    | 'material';
   message: string;
+}
+
+export interface InvoiceTypeTemplate {
+  name: string;
+  defaultMaterials: string[];
+}
+
+export interface ArchiveTemplate {
+  version: 1;
+  name: string;
+  namingTemplate: string;
+  materials: string[];
+  invoiceTypes: InvoiceTypeTemplate[];
+}
+
+export interface NamingConfig {
+  namingTemplate: string;
+  materials: string[];
 }
 
 export interface NewAttachmentInput {

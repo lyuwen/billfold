@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import type { ArchiveRecord } from '../types';
+import type { ArchiveRecord, ArchiveTemplate } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
   countFiles,
   getInvoice,
   groupMaterials,
   isRecordReady,
+  namingTemplateUsesToken,
   platformName,
   recordDisplayTitle,
   validateRecord,
@@ -13,6 +14,7 @@ import {
 
 interface RecordListProps {
   records: ArchiveRecord[];
+  template: ArchiveTemplate;
   onNew: () => void;
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
@@ -20,15 +22,16 @@ interface RecordListProps {
 
 interface RecordRowProps {
   record: ArchiveRecord;
+  template: ArchiveTemplate;
   onOpen: () => void;
   onDelete: () => void;
 }
 
-function RecordRow({ record, onOpen, onDelete }: RecordRowProps) {
-  const ready = isRecordReady(record);
+function RecordRow({ record, template, onOpen, onDelete }: RecordRowProps) {
+  const ready = isRecordReady(record, template);
   const invoice = getInvoice(record.attachments);
-  const groups = groupMaterials(record.attachments);
-  const issues = validateRecord(record)
+  const groups = groupMaterials(record.attachments, template.materials);
+  const issues = validateRecord(record, template)
     .map((issue) => issue.message)
     .join('；');
   const facility = record.campus.trim() || '未填院区';
@@ -36,7 +39,12 @@ function RecordRow({ record, onOpen, onDelete }: RecordRowProps) {
   const name =
     [record.company.trim(), record.product.trim()].filter(Boolean).join(' · ') ||
     '未命名归档';
-  const summaryParts = [invoice ? '发票1' : '缺发票'];
+  const invoiceType = record.invoiceType.trim();
+  const typeRequired = namingTemplateUsesToken(template.namingTemplate, '发票类型');
+  const summaryParts: string[] = [];
+  if (invoiceType) summaryParts.push(invoiceType);
+  else if (typeRequired) summaryParts.push('缺发票类型');
+  summaryParts.push(invoice ? '发票1' : '缺发票');
   for (const group of groups) {
     summaryParts.push(`${group.label}${group.attachments.length}`);
   }
@@ -87,7 +95,7 @@ function RecordRow({ record, onOpen, onDelete }: RecordRowProps) {
   );
 }
 
-export function RecordList({ records, onNew, onOpen, onDelete }: RecordListProps) {
+export function RecordList({ records, template, onNew, onOpen, onDelete }: RecordListProps) {
   const [pendingDelete, setPendingDelete] = useState<ArchiveRecord | null>(null);
 
   if (records.length === 0) {
@@ -104,7 +112,7 @@ export function RecordList({ records, onNew, onOpen, onDelete }: RecordListProps
   }
 
   const totalFiles = records.reduce((total, record) => total + countFiles(record), 0);
-  const incomplete = records.filter((record) => !isRecordReady(record)).length;
+  const incomplete = records.filter((record) => !isRecordReady(record, template)).length;
 
   return (
     <div className="page page--list">
@@ -120,6 +128,7 @@ export function RecordList({ records, onNew, onOpen, onDelete }: RecordListProps
           <RecordRow
             key={record.id}
             record={record}
+            template={template}
             onOpen={() => onOpen(record.id)}
             onDelete={() => setPendingDelete(record)}
           />

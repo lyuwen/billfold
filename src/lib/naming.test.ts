@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { ArchiveRecord, Attachment } from '../types';
+import { DEFAULT_NAMING_TEMPLATE, MATERIAL_LABELS } from '../constants';
+import type { ArchiveRecord, Attachment, NamingConfig } from '../types';
 import {
+  DEFAULT_NAMING_CONFIG,
   fileExtension,
-  formatFileName,
   groupMaterials,
   isRecordEmpty,
   isRecordReady,
   listRecordFiles,
+  namingTemplateUsesToken,
+  parseNamingTemplate,
   platformName,
-  recordBaseName,
-  recordBaseNamePreview,
+  renderNamingFileName,
   sanitizeFilenamePart,
   validateRecord,
 } from './naming';
@@ -20,7 +22,9 @@ function attachment(
   label: string,
   fileName: string,
 ): Attachment {
-  const blob = new Blob(['x'], { type: fileName.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg' });
+  const blob = new Blob(['x'], {
+    type: fileName.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg',
+  });
   return {
     id,
     kind,
@@ -40,12 +44,29 @@ function record(overrides: Partial<ArchiveRecord> = {}): ArchiveRecord {
     platform: 'non-provincial',
     company: '康明医疗',
     product: '彩超',
+    invoiceType: '',
     attachments: [],
     createdAt: 1,
     updatedAt: 1,
     ...overrides,
   };
 }
+
+const namingConfig = (namingTemplate: string): NamingConfig => ({
+  namingTemplate,
+  materials: [...MATERIAL_LABELS],
+});
+
+const values = (overrides: Partial<ArchiveRecord> = {}) => {
+  const source = record(overrides);
+  return {
+    campus: source.campus,
+    platform: source.platform,
+    company: source.company,
+    product: source.product,
+    invoiceType: source.invoiceType,
+  };
+};
 
 describe('filename parts', () => {
   it('replaces characters that file systems reject and trims edge dots', () => {
@@ -55,27 +76,10 @@ describe('filename parts', () => {
     expect(sanitizeFilenamePart('A\u0000B')).toBe('AB');
   });
 
-  it('joins the four prefix fields without adding separators', () => {
-    expect(recordBaseName(record())).toBe('东院区非省平台康明医疗彩超');
-    expect(recordBaseName(record({ platform: 'provincial' }))).toBe('东院区省平台康明医疗彩超');
+  it('labels platform values', () => {
     expect(platformName('non-provincial')).toBe('非省平台');
     expect(platformName('provincial')).toBe('省平台');
     expect(platformName('')).toBe('');
-  });
-
-  it('shows readable placeholders while a record is still being filled in', () => {
-    const partial = record({ campus: '', platform: '', company: '康明医疗', product: '' });
-    expect(recordBaseNamePreview(partial)).toBe('〔院区〕〔平台〕康明医疗〔商品名〕');
-  });
-
-  it('formats a material file name with a per-label sequence number', () => {
-    const base = recordBaseName(record());
-    expect(formatFileName(base, '入库单', 2, 'jpg')).toBe(
-      '东院区非省平台康明医疗彩超-入库单2.jpg',
-    );
-    expect(formatFileName(base, '发票', 1, 'pdf')).toBe(
-      '东院区非省平台康明医疗彩超-发票1.pdf',
-    );
   });
 
   it('keeps a sane original extension and otherwise infers from the MIME type', () => {
@@ -84,6 +88,60 @@ describe('filename parts', () => {
     expect(fileExtension('发票.PDF')).toBe('pdf');
     expect(fileExtension('file.weird-ext', 'application/pdf')).toBe('weirdext');
     expect(fileExtension('unknown', 'application/octet-stream')).toBe('bin');
+  });
+});
+
+describe('naming templates', () => {
+  it('renders the default template with a per-label sequence number', () => {
+    expect(
+      renderNamingFileName(DEFAULT_NAMING_TEMPLATE, values(), '入库单', 2, 'jpg'),
+    ).toBe('东院区非省平台康明医疗彩超-入库单2.jpg');
+    expect(
+      renderNamingFileName(DEFAULT_NAMING_TEMPLATE, values(), '发票', 1, 'pdf'),
+    ).toBe('东院区非省平台康明医疗彩超-发票1.pdf');
+  });
+
+  it('supports reordering fields and including the invoice type', () => {
+    const template = '{发票类型}-{公司名}_{商品名}-{材料}{编号}.{扩展名}';
+    expect(
+      renderNamingFileName(template, values({ invoiceType: '设备采购' }), '验收报告', 3, 'PDF'),
+    ).toBe('设备采购-康明医疗_彩超-验收报告3.pdf');
+  });
+
+  it('appends the original extension when the template omits {扩展名}', () => {
+    expect(
+      renderNamingFileName('{公司名}-{材料}{编号}', values(), '入库单', 1, 'PNG'),
+    ).toBe('康明医疗-入库单1.png');
+  });
+
+  it('sanitizes field values and template output', () => {
+    const template = '{院区}/{公司名}-{材料}{编号}.{扩展名}';
+    expect(
+      renderNamingFileName(
+        '{院区}_{公司名}-{材料}{编号}.{扩展名}',
+        values({ campus: '东/院:区', company: ' .康明. ' }),
+        '入/库单',
+        1,
+        'jpg',
+      ),
+    ).toBe('东_院_区_康明-入_库单1.jpg');
+    expect(parseNamingTemplate(template).errors).toContain(
+      '命名模板中包含文件名不允许的字符',
+    );
+  });
+
+  it('reports unknown fields, missing fields, and malformed braces', () => {
+    expect(parseNamingTemplate('{日期}-{材料}').errors).toContain('未知字段：{日期}');
+    expect(parseNamingTemplate('').errors).toContain('命名模板不能为空');
+    expect(parseNamingTemplate('{院区').errors).toContain('花括号格式不正确');
+    expect(parseNamingTemplate('固定前缀').errors).toContain(
+      '命名模板至少需要一个字段，例如 {材料}',
+    );
+  });
+
+  it('detects whether an invoice type token is part of a template', () => {
+    expect(namingTemplateUsesToken('{院区}{发票类型}', '发票类型')).toBe(true);
+    expect(namingTemplateUsesToken(DEFAULT_NAMING_TEMPLATE, '发票类型')).toBe(false);
   });
 });
 
@@ -109,6 +167,14 @@ describe('material grouping and numbering', () => {
     ]);
   });
 
+  it('respects a custom material order', () => {
+    expect(groupMaterials(attachments, ['验收报告', '入库单']).map((group) => group.label)).toEqual([
+      '验收报告',
+      '入库单',
+      '消毒记录',
+    ]);
+  });
+
   it('numbers the invoice first and restarts numbering for every material label', () => {
     const files = listRecordFiles(record({ attachments }));
     expect(files.map((entry) => entry.fileName)).toEqual([
@@ -120,6 +186,21 @@ describe('material grouping and numbering', () => {
       '东院区非省平台康明医疗彩超-消毒记录2.jpg',
     ]);
     expect(files.map((entry) => entry.index)).toEqual([1, 1, 2, 1, 1, 2]);
+  });
+
+  it('uses a custom naming template and custom material order', () => {
+    const files = listRecordFiles(
+      record({ invoiceType: '设备采购', attachments }),
+      namingConfig('{发票类型}_{材料}{编号}.{扩展名}'),
+    );
+    expect(files.map((entry) => entry.fileName)).toEqual([
+      '设备采购_发票1.png',
+      '设备采购_入库单1.jpg',
+      '设备采购_入库单2.jpg',
+      '设备采购_验收报告1.jpg',
+      '设备采购_消毒记录1.jpg',
+      '设备采购_消毒记录2.jpg',
+    ]);
   });
 });
 
@@ -135,6 +216,29 @@ describe('record validation', () => {
       'product',
       'invoice',
     ]);
+  });
+
+  it('requires an invoice type only when the naming template uses it', () => {
+    const withInvoice = record({
+      invoiceType: '',
+      attachments: [attachment('inv', 'invoice', '发票', 'invoice.jpg')],
+    });
+    expect(validateRecord(withInvoice, DEFAULT_NAMING_CONFIG)).toEqual([]);
+    expect(
+      validateRecord(
+        withInvoice,
+        namingConfig('{发票类型}-{材料}{编号}.{扩展名}'),
+      ),
+    ).toEqual([{ field: 'invoiceType', message: '请选择发票类型' }]);
+    expect(
+      validateRecord(
+        record({
+          invoiceType: '设备采购',
+          attachments: [attachment('inv', 'invoice', '发票', 'invoice.jpg')],
+        }),
+        namingConfig('{发票类型}-{材料}{编号}.{扩展名}'),
+      ),
+    ).toEqual([]);
   });
 
   it('considers a record with an invoice ready even when it has no auxiliary materials', () => {
@@ -157,12 +261,24 @@ describe('record validation', () => {
     ]);
   });
 
-  it('recognises a truly blank draft', () => {
+  it('recognises a truly blank draft, including an unselected invoice type', () => {
     expect(
       isRecordEmpty(
         record({ campus: '', platform: '', company: '', product: '', attachments: [] }),
       ),
     ).toBe(true);
     expect(isRecordEmpty(record({ attachments: [] }))).toBe(false);
+    expect(
+      isRecordEmpty(
+        record({
+          campus: '',
+          platform: '',
+          company: '',
+          product: '',
+          invoiceType: '设备采购',
+          attachments: [],
+        }),
+      ),
+    ).toBe(false);
   });
 });

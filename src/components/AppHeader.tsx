@@ -6,6 +6,7 @@ interface AppHeaderProps {
   onHome: () => void;
   onNew: () => void;
   onExport: () => void;
+  onTemplate: () => void;
   hasRecords: boolean;
 }
 
@@ -23,6 +24,7 @@ export function AppHeader({
   onHome,
   onNew,
   onExport,
+  onTemplate,
   hasRecords,
 }: AppHeaderProps) {
   return (
@@ -37,6 +39,13 @@ export function AppHeader({
           票序
         </button>
         <div className="app-header-actions">
+          <button
+            type="button"
+            className="link-button header-link"
+            onClick={onTemplate}
+          >
+            模板设置
+          </button>
           <span className={`save-status save-status--${saveStatus}`}>{SAVE_COPY[saveStatus]}</span>
           {mode === 'list' && (
             <>

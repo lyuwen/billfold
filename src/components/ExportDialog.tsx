@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import JSZip from 'jszip';
-import type { ArchiveRecord } from '../types';
+import type { ArchiveRecord, ArchiveTemplate } from '../types';
 import { Modal } from './Modal';
 import { buildExportPlan } from '../lib/export-plan';
 import { downloadBlob, formatZipStamp } from '../lib/files';
 
 interface ExportDialogProps {
   records: ArchiveRecord[];
+  template: ArchiveTemplate;
   onClose: () => void;
   onEditRecord: (recordId: string) => void;
   onExported: (summary: { recordCount: number; fileCount: number; zipName: string }) => void;
@@ -14,11 +15,15 @@ interface ExportDialogProps {
 
 export function ExportDialog({
   records,
+  template,
   onClose,
   onEditRecord,
   onExported,
 }: ExportDialogProps) {
-  const plan = useMemo(() => buildExportPlan(records), [records]);
+  const plan = useMemo(
+    () => buildExportPlan(records, template),
+    [records, template],
+  );
   const zipName = useMemo(() => `票序归档_${formatZipStamp()}.zip`, []);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +68,7 @@ export function ExportDialog({
     <Modal
       onClose={requestClose}
       title="导出压缩包"
-      description="文件名格式：院区+平台+公司+商品-材料+编号。所有文件放在压缩包根目录。"
+      description={`使用模板「${template.name || '自定义模板'}」命名，所有文件放在压缩包根目录。`}
       size="wide"
       closeOnBackdrop={!exporting}
       closeOnEscape={!exporting}

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import type { ArchiveRecord, Attachment, NewAttachmentInput } from '../types';
+import type { ArchiveRecord, ArchiveTemplate, Attachment, NewAttachmentInput } from '../types';
 import { INVOICE_LABEL } from '../constants';
 import {
   getInvoice,
@@ -7,6 +7,7 @@ import {
   isRecordEmpty,
   isRecordReady,
   listRecordFiles,
+  namingTemplateUsesToken,
   recordDisplayTitle,
 } from '../lib/naming';
 import { isImageFile, isPdfFile, pickFiles } from '../lib/files';
@@ -20,6 +21,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 
 interface RecordEditorProps {
   record: ArchiveRecord;
+  template: ArchiveTemplate;
   onUpdate: (updater: (record: ArchiveRecord) => ArchiveRecord) => void;
   onBack: () => void;
   onDelete: () => void;
@@ -58,6 +60,7 @@ function makeAttachment(
 
 export function RecordEditor({
   record,
+  template,
   onUpdate,
   onBack,
   onDelete,
@@ -75,14 +78,23 @@ export function RecordEditor({
   const scanSavedRef = useRef(0);
 
   const invoice = getInvoice(record.attachments);
-  const materialGroups = useMemo(() => groupMaterials(record.attachments), [record.attachments]);
-  const ready = isRecordReady(record);
-  const namedFiles = listRecordFiles(record);
+  const materialGroups = useMemo(
+    () => groupMaterials(record.attachments, template.materials),
+    [record.attachments, template.materials],
+  );
+  const ready = isRecordReady(record, template);
+  const namedFiles = listRecordFiles(record, template);
+  const selectedInvoiceType = record.invoiceType
+    ? template.invoiceTypes.find((type) => type.name === record.invoiceType)
+    : undefined;
+  const defaultLabels = selectedInvoiceType?.defaultMaterials ?? [];
   const hasBase = Boolean(
     record.campus.trim() &&
       record.platform &&
       record.company.trim() &&
-      record.product.trim(),
+      record.product.trim() &&
+      (!namingTemplateUsesToken(template.namingTemplate, '发票类型') ||
+        record.invoiceType.trim()),
   );
   const previewEntry = previewAttachmentId
     ? namedFiles.find((entry) => entry.attachment.id === previewAttachmentId) ?? null
@@ -198,7 +210,9 @@ export function RecordEditor({
 
   const moveAttachment = (attachmentId: string, direction: -1 | 1) => {
     onUpdate((current) => {
-      const entry = listRecordFiles(current).find((item) => item.attachment.id === attachmentId);
+      const entry = listRecordFiles(current, template).find(
+        (item) => item.attachment.id === attachmentId,
+      );
       if (!entry) return current;
       const group = current.attachments.filter(
         (item) => item.kind === entry.attachment.kind && item.label === entry.label,
@@ -257,7 +271,12 @@ export function RecordEditor({
         <span className="editor-file-count">{record.attachments.length} 个文件</span>
       </div>
 
-      <BaseInfoSection record={record} onUpdate={onUpdate} suggestions={suggestions} />
+      <BaseInfoSection
+        record={record}
+        template={template}
+        onUpdate={onUpdate}
+        suggestions={suggestions}
+      />
       <InvoiceSection
         invoice={invoice}
         onCamera={() => void pickAndHandle('invoice', INVOICE_LABEL, 'camera')}
@@ -267,6 +286,10 @@ export function RecordEditor({
       />
       <MaterialsSection
         groups={materialGroups}
+        defaultLabels={defaultLabels}
+        catalog={template.materials}
+        invoiceType={record.invoiceType}
+        invoiceTypeKnown={Boolean(selectedInvoiceType)}
         onAdd={(label, mode) => void pickAndHandle('material', label, mode)}
         onPreview={(attachment) => setPreviewAttachmentId(attachment.id)}
       />

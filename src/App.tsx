@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ArchiveRecord, SaveStatus } from './types';
+import type { ArchiveRecord, ArchiveTemplate, SaveStatus } from './types';
 import { AppHeader, NoLocalStorageBanner } from './components/AppHeader';
 import { RecordList } from './components/RecordList';
 import { RecordEditor } from './components/RecordEditor';
 import { ExportDialog } from './components/ExportDialog';
+import { TemplateDialog } from './components/TemplateDialog';
 import { deleteRecord, loadRecords, putRecord } from './lib/db';
 import { createId } from './lib/id';
 import { isRecordEmpty } from './lib/naming';
+import { loadStoredTemplate, saveStoredTemplate } from './lib/template';
 
 type View = { name: 'list' } | { name: 'editor'; id: string };
 type ToastTone = 'success' | 'warning' | 'error';
@@ -25,6 +27,7 @@ function createBlankRecord(): ArchiveRecord {
     platform: '',
     company: '',
     product: '',
+    invoiceType: '',
     attachments: [],
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -52,7 +55,9 @@ export default function App() {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
   const [storageError, setStorageError] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [template, setTemplate] = useState<ArchiveTemplate>(() => loadStoredTemplate());
 
   const storageAvailableRef = useRef(true);
   const dirtyIdsRef = useRef<Set<string>>(new Set());
@@ -163,6 +168,11 @@ export default function App() {
       .then((result) => {
         if (cancelled) return;
         const visible = result.records
+          .map((record) => ({
+            ...record,
+            // Records created before invoice types existed are migrated in place.
+            invoiceType: record.invoiceType ?? '',
+          }))
           .filter((record) => !isRecordEmpty(record))
           .sort((a, b) => b.createdAt - a.createdAt);
         storageAvailableRef.current = result.available;
@@ -268,6 +278,19 @@ export default function App() {
     }
   };
 
+  const handleApplyTemplate = (next: ArchiveTemplate) => {
+    setTemplate(next);
+    let stored = true;
+    try {
+      saveStoredTemplate(next);
+    } catch {
+      stored = false;
+    }
+    setTemplateOpen(false);
+    if (stored) notify('模板已保存并应用', 'success');
+    else notify('模板已应用，但无法保存到本机，刷新后会恢复默认', 'error');
+  };
+
   const activeRecord =
     view.name === 'editor'
       ? records.find((record) => record.id === view.id) ?? null
@@ -290,6 +313,7 @@ export default function App() {
         onHome={() => navigate({ name: 'list' })}
         onNew={handleNewRecord}
         onExport={() => setExportOpen(true)}
+        onTemplate={() => setTemplateOpen(true)}
         hasRecords={records.length > 0}
       />
       <NoLocalStorageBanner storageError={storageError} />
@@ -297,6 +321,7 @@ export default function App() {
         {view.name === 'list' ? (
           <RecordList
             records={records}
+            template={template}
             onNew={handleNewRecord}
             onOpen={(id) => navigate({ name: 'editor', id })}
             onDelete={handleDeleteRecord}
@@ -304,6 +329,7 @@ export default function App() {
         ) : activeRecord ? (
           <RecordEditor
             record={activeRecord}
+            template={template}
             onUpdate={(updater) => updateRecord(activeRecord.id, updater)}
             onBack={() => navigate({ name: 'list' })}
             onDelete={() => handleDeleteRecord(activeRecord.id)}
@@ -328,6 +354,7 @@ export default function App() {
       {exportOpen && (
         <ExportDialog
           records={records}
+          template={template}
           onClose={() => setExportOpen(false)}
           onEditRecord={(recordId) => {
             setExportOpen(false);
@@ -339,6 +366,14 @@ export default function App() {
               'success',
             )
           }
+        />
+      )}
+
+      {templateOpen && (
+        <TemplateDialog
+          template={template}
+          onClose={() => setTemplateOpen(false)}
+          onApply={handleApplyTemplate}
         />
       )}
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ArchiveRecord, Attachment, Platform } from '../types';
+import { MATERIAL_LABELS } from '../constants';
+import type { ArchiveRecord, Attachment, NamingConfig, Platform } from '../types';
 import { buildExportPlan } from './export-plan';
 
 function file(name: string, type = 'image/jpeg'): Blob {
@@ -35,6 +36,7 @@ function record(
     platform: 'non-provincial',
     company: '康明医疗',
     product: '彩超',
+    invoiceType: '',
     attachments: [attachment(`${id}-invoice`, 'invoice', '发票', 'invoice.png')],
     createdAt: 1,
     updatedAt: 1,
@@ -159,5 +161,41 @@ describe('buildExportPlan', () => {
       '东院区非省平台康明医疗彩超-发票1.png',
     ]);
     expect(plan.records[0].files[0].blob).toBeInstanceOf(Blob);
+  });
+
+  it('uses the active naming template and material order', () => {
+    const custom = record('custom', {
+      invoiceType: '设备采购',
+      attachments: [
+        attachment('inv', 'invoice', '发票', 'invoice.png'),
+        attachment('in', 'material', '入库单', 'in.jpg'),
+        attachment('report', 'material', '验收报告', 'report.jpg'),
+      ],
+    });
+    const naming: NamingConfig = {
+      namingTemplate: '{发票类型}_{材料}{编号}.{扩展名}',
+      materials: [...MATERIAL_LABELS],
+    };
+    const plan = buildExportPlan([custom], naming);
+    expect(plan.files.map((entry) => entry.fileName)).toEqual([
+      '设备采购_发票1.png',
+      '设备采购_入库单1.jpg',
+      '设备采购_验收报告1.jpg',
+    ]);
+  });
+
+  it('skips a record missing the invoice type when the naming template uses it', () => {
+    const missingType = record('missing-type', {
+      invoiceType: '',
+      company: '待补充类型',
+    });
+    const naming: NamingConfig = {
+      namingTemplate: '{发票类型}-{材料}{编号}.{扩展名}',
+      materials: [...MATERIAL_LABELS],
+    };
+    const plan = buildExportPlan([missingType], naming);
+    expect(plan.files).toHaveLength(0);
+    expect(plan.skipped).toHaveLength(1);
+    expect(plan.skipped[0].issues).toContain('请选择发票类型');
   });
 });

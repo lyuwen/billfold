@@ -1,5 +1,29 @@
 export const INVOICE_LABEL = '发票';
 
+/** Tokens that may be used inside a custom naming template. */
+export const NAMING_TOKENS = [
+  '院区',
+  '平台',
+  '公司名',
+  '商品名',
+  '发票类型',
+  '材料',
+  '编号',
+  '扩展名',
+] as const;
+
+export const DEFAULT_NAMING_TEMPLATE =
+  '{院区}{平台}{公司名}{商品名}-{材料}{编号}.{扩展名}';
+
+export const TEMPLATE_STORAGE_KEY = 'piaoxu-archive-template-v1';
+
+export const TEMPLATE_LIMITS = {
+  name: 40,
+  namingTemplate: 240,
+  materialName: 20,
+  invoiceTypeName: 40,
+} as const;
+
 /** The standard auxiliary materials, in the order shown in the app. */
 export const MATERIAL_LABELS = [
   '入库单',
@@ -19,7 +43,6 @@ export const RECORD_FIELD_MAX_LENGTH = {
   campus: 16,
   company: 24,
   product: 24,
-  customMaterial: 8,
 } as const;
 
 /**
