@@ -1,7 +1,8 @@
 {
-  "name": "piaoxu-file-organizer",
+  "name": "billfold",
   "private": true,
   "version": "0.1.0-dev.1",
+  "packageManager": "pnpm@11.22.0",
   "type": "module",
   "description": "票序 · 发票与辅助材料归档工具",
   "engines": {

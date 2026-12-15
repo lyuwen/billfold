@@ -1,4 +1,4 @@
-# 票序 · 发票材料归档
+# 票序（Billfold）· 发票材料归档
 
 一个完全在浏览器里运行的文件整理工具：以一张发票为一条归档，添加对应辅助材料，按模板统一命名，最后导出 ZIP 压缩包。
 
@@ -53,6 +53,8 @@ pnpm preview
 ```
 
 `dist/` 是纯静态文件，可以部署到任意静态站点托管服务。
+
+推送 `main` 分支后，GitHub Actions 会自动构建并部署到 GitHub Pages；当前站点地址为 <https://www.lyuwenfu.me/billfold/>，也可以使用 <https://lyuwen.github.io/billfold/>。页面使用相对路径加载静态资源，部署在任意子路径下都不需要修改配置。
 
 ## 使用流程
 
